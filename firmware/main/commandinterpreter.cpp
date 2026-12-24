@@ -1,15 +1,24 @@
 #include "commandinterpreter.h"
 
-#include <string>
-#include <esp_heap_trace.h>
+#include <esp_heap_caps.h>
+#include <esp_system.h>
+
+#include "layout.h"
+#include "controllers/flipdotdisplay.h"
+#include "engine/engine.h"
+#include "settings.h"
 #include "util/bitarray.h"
+
+using namespace fd;
 
 #define TAG "cmx"
 #define LOG_LOCAL_LEVEL ESP_LOG_INFO
 #include <esp_log.h>
 
-CommandInterpreter::CommandInterpreter(size_t buffer_size, void (*responseHandler) (const uint8_t*, size_t), void (*connectionCloseHandler)()) :
+CommandInterpreter::CommandInterpreter(size_t buffer_size, void* ctx,
+        void (*responseHandler) (void* ctx, const uint8_t*, size_t), void (*connectionCloseHandler) (void* ctx)) :
     buf(*(new RingBuffer(buffer_size, &outOfBoundHandler))),
+    ctx(ctx),
     responseHandler(responseHandler),
     connectionCloseHandler(connectionCloseHandler) {
 
@@ -47,18 +56,11 @@ bool CommandInterpreter::process() {
 
             if (b == 0xE5) {
 
-                uint32_t wm = uxTaskGetStackHighWaterMark(ledTask);
-                printf("led-task watermark = %d\n", wm);
-
-                wm = uxTaskGetStackHighWaterMark(tcpServerTask);
-                printf("tcp-task watermark = %d\n", wm);
-
-                wm = uxTaskGetStackHighWaterMark(flipdotTask);
-                printf("flipdot-task watermark = %d\n", wm);
+                printf("led-task watermark = %u\n", (unsigned) uxTaskGetStackHighWaterMark(ledTask));
 
                 size_t free_heap = heap_caps_get_free_size(MALLOC_CAP_8BIT);
                 uint32_t min_free_heap = esp_get_minimum_free_heap_size();
-                printf("free = %d, min free = %d\n", free_heap, min_free_heap);
+                printf("free = %u, min free = %u\n", (unsigned) free_heap, (unsigned) min_free_heap);
 
                 buf.removeLeading(1);
                 respond(ACK);
@@ -77,13 +79,13 @@ bool CommandInterpreter::process() {
 
             // clear display
             } else if (b == 0x91) {
-                bool success = flipdotBuffer->clear();
+                bool success = engine.legacyClear();
                 respond(success ? ACK : BUFFER_OVERFLOW);
                 buf.removeLeading(1);
 
             // fill display
             } else if (b == 0x92) {
-                bool success = flipdotBuffer->fill();
+                bool success = engine.legacyFill();
                 respond(success ? ACK : BUFFER_OVERFLOW);
                 buf.removeLeading(1);
 
@@ -111,12 +113,12 @@ bool CommandInterpreter::process() {
             } else if (b == 0xB0) {
                 buf.removeLeading(1);
 
-                if (!flipdotBuffer->isStateKnown()) {
+                if (!engine.isStateKnown()) {
                     respond(&STATE_UNKNOWN, 1);
                 } else {
-                    uint8_t replyData[(flipdotBuffer->getNumberOfPixels() / 8) + 1];
-                    size_t replyLen = flipdotBuffer->getBitset(&replyData[0], sizeof(replyData));
-                    respond(&replyData[0], replyLen);
+                    uint8_t replyData[layout::kMaxFrameBytes];
+                    engine.getLocalSlice(&replyData[0], sizeof(replyData));
+                    respond(&replyData[0], Engine::boardBytes());
                 }
 
             // get pixel
@@ -163,12 +165,12 @@ bool CommandInterpreter::process() {
             // get pixel incremental mode
             } else if (b == 0xE0) {
                 buf.removeLeading(1);
-                respond(flipdotBuffer->getDisplayMode());
+                respond(engine.getIncremental() ? 0x01 : 0x00);
 
             // get pixel flip speed
             } else if (b == 0xE1) {
                 buf.removeLeading(1);
-                uint16_t flipSpeed = flipdotBuffer->getFlipSpeed();
+                uint16_t flipSpeed = engine.getFlipSpeed();
                 uint8_t response[2];
                 response[0] = flipSpeed & 0x00FF;
                 response[1] = (flipSpeed >> 8) & 0xFF;
@@ -182,7 +184,13 @@ bool CommandInterpreter::process() {
             // get pixel transition mode
             } else if (b == 0xE3) {
                 buf.removeLeading(1);
-                respond(flipdotBuffer->getTransitionMode());
+                {
+                    static const char* transitions[] = {"", "ltr", "rtl", "random", "down", "up"};
+                    const char* current = engine.getTransition();
+                    uint8_t index = 1;
+                    for (uint8_t i = 1; i <= 5; i++) if (!strcmp(current, transitions[i])) index = i;
+                    respond(index);
+                }
 
             // invalid command
             } else {
@@ -205,9 +213,9 @@ bool CommandInterpreter::process() {
                 for (size_t i = 0; i < len; i++) {
                     receivedBytes[i] = buf[i+2];
                 }
-                BitArray* bitset = new BitArray (flipdotBuffer->getNumberOfPixels());
+                BitArray* bitset = new BitArray (layout::boardWidth() * Frame::kHeight);
                 bitset->copy_from(&receivedBytes[0], len);
-                bool success = flipdotBuffer->showBitset(bitset);
+                bool success = engine.legacyShowFrame(bitset);
 
                 revertCursor(success ? ACK : BUFFER_OVERFLOW);
             }
@@ -236,10 +244,10 @@ bool CommandInterpreter::process() {
 
             ESP_LOGD(TAG, "(%d, %d) = %d", x, y, visible);
 
-            if (!flipdotBuffer->isPixelValid(x, y)) {
+            if (!engine.isPixelValid(x, y)) {
                 revertCursor(ADDR_INVALID);
             } else {
-                bool success = flipdotBuffer->setPixel(x, y, visible);
+                bool success = engine.legacySetPixel(x, y, visible);
                 revertCursor(success ? ACK : BUFFER_OVERFLOW);
 
             }
@@ -247,7 +255,7 @@ bool CommandInterpreter::process() {
         }   break;
 
         case SCROLL: {
-            int expected_len = (flipdotBuffer->getDisplayHeight() / 8) + (flipdotBuffer->getDisplayHeight() % 8 > 0 ? 1 : 0);
+            int expected_len = Frame::kHeight / 8;
 
             if (cursor < expected_len*2 - 1) {
                 cursor++;
@@ -261,7 +269,7 @@ bool CommandInterpreter::process() {
                     dataAndMaskList->push_back(dataAndMask);
                 }
 
-                bool success = flipdotBuffer->scroll(dataAndMaskList);
+                bool success = engine.legacyScroll(dataAndMaskList);
                 revertCursor(success ? ACK : BUFFER_OVERFLOW);
             }
 
@@ -381,12 +389,12 @@ bool CommandInterpreter::process() {
             uint8_t y = buf[1];
 
             uint8_t replyData;
-            if (!flipdotBuffer->isStateKnown()) {
+            if (!engine.isStateKnown()) {
                 replyData = STATE_UNKNOWN;
-            } else if (!flipdotBuffer->isPixelValid(x, y)) {
+            } else if (!engine.isPixelValid(x, y)) {
                 replyData = ADDR_INVALID;
             } else {
-                replyData = flipdotBuffer->getPixel(x, y);
+                replyData = engine.getPixel(x, y);
             }
 
             revertCursor(replyData);
@@ -398,7 +406,8 @@ bool CommandInterpreter::process() {
             if (b > FlipdotDisplay::DisplayMode_Last) {
                 respond(ADDR_INVALID);
             } else {
-                bool success = flipdotBuffer->setDisplayMode((FlipdotDisplay::DisplayMode) b);
+                engine.setIncremental(b != 0);
+                bool success = true;
                 respond(success ? ACK : BUFFER_OVERFLOW);
             }
 
@@ -415,7 +424,20 @@ bool CommandInterpreter::process() {
                 uint8_t hi = buf[1];
                 uint16_t pixelsPerSecond = (hi << 8) | lo;
 
-                bool success = flipdotBuffer->setFlipSpeed(pixelsPerSecond);
+                // same range as the settings, and never 0 (a division by zero below)
+                if (pixelsPerSecond < 100 || pixelsPerSecond > 5000) {
+                    buf.removeLeading(cursor + 1);
+                    cursor = 0;
+                    state = NEUTRAL;
+                    respond(ADDR_INVALID);
+                    break;
+                }
+
+                engine.setFlipSpeed(pixelsPerSecond);
+                Settings s = settings.get();
+                s.flip_speed = pixelsPerSecond;
+                settings.set(s);
+                bool success = true;
                 revertCursor(success ? ACK : BUFFER_OVERFLOW);
             }
             break;
@@ -439,7 +461,12 @@ bool CommandInterpreter::process() {
             if (b > FlipdotDisplay::TransitionMode_Last) {
                 respond(ADDR_INVALID);
             } else {
-                bool success = flipdotBuffer->setTransitionMode((FlipdotDisplay::TransitionMode) b);
+                static const char* transitions[] = {"", "ltr", "rtl", "random", "down", "up"};
+                engine.setTransition(transitions[b]);
+                Settings s = settings.get();
+                strlcpy(s.transition, transitions[b], sizeof(s.transition));
+                settings.set(s);
+                bool success = true;
                 respond(success ? ACK : BUFFER_OVERFLOW);
             }
 
@@ -472,7 +499,7 @@ void CommandInterpreter::revertCursor(uint8_t response) {
 
 void CommandInterpreter::respond(const uint8_t* data, size_t len) {
     if (responseHandler != nullptr) {
-        responseHandler(data, len);
+        responseHandler(ctx, data, len);
     }
 }
 

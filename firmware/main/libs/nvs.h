@@ -10,18 +10,6 @@ namespace Nvs {
 
 	using namespace std;
 
-	namespace {
-        nvs_handle handle;
-
-	    bool initialized = false;
-        string openedPage = "";
-
-        bool checkInitState();
-        bool ensurePage();
-
-        void handleGetError(esp_err_t err, string key);
-        void handleSetError(esp_err_t err, string key);
-    }
 
 	void setup();
 
@@ -30,6 +18,11 @@ namespace Nvs {
 
 	uint8_t get8(string page, string key, uint8_t defaultValue);
     bool set8(string page, string key, uint8_t value);
+
+    // All helpers share one NVS handle: wrap a sequence of calls that must
+    // not be interleaved with other tasks' calls in lock()/unlock().
+    bool lock();
+    void unlock();
 
     void getBlob(string page, string key, void* defaultValue, size_t* length);
     bool setBlob(string page, string key, void* value, size_t length);

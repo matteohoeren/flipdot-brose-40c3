@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Generate the flip-dot fonts (main/gfx/fonts.h) from TrueType pixel fonts.
+
+The font strategy follows Rainer Radow's wwFlip (radow.org/flipdot):
+  * a font is a set of pixel images, one per ASCII character, addressed by a
+    jump table (offset and width for every ASCII code).  A character that is
+    not in the font has width 0 and is simply skipped, so any text can be
+    sent to any font without harm,
+  * glyphs are stored without the blank columns between characters; the
+    character spacing is set at run time,
+  * fonts are named by their height: the 7 dot font fits everywhere and
+    allows two lines on a 16 dot module, the 16 dot font fills a module,
+  * fixed width digit sets for clocks, pong scores and the split-flap
+    animation.
+
+Every glyph is a run of columns, one uint16 per column with bit 0 as the top
+row.  Requires Pillow; the header is committed, the firmware build itself
+does not need Python or the font files.
+
+    python3 tools/gen_font.py
+"""
+
+import os
+
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+FONTS = os.path.join(HERE, "fonts")
+OUT = os.path.join(REPO, "main", "gfx", "fonts.h")
+
+JERSEY10 = os.path.join(FONTS, "Jersey10-Regular.ttf")
+JERSEY15 = os.path.join(FONTS, "Jersey15-Regular.ttf")
+
+# 32..126 plus what shows up in congress talk titles
+FULL = [chr(c) for c in range(32, 127)] + list("ÄÖÜäöüß€°–—„“”…→←↑↓•·")
+# digits, the colon of a clock and the dash of a clock without time
+DIGITS = list("0123456789:-")
+
+
+def rasterise(path, size, ascent, top, height, chars, cell=None):
+    """Glyphs of `chars` as (char, columns), cut to rows top..top+height.
+
+    Empty columns on both sides of a glyph are dropped (the spacing between
+    characters is added at run time).  With `cell` every glyph is centred in
+    a cell of that width, which gives a fixed width digit set; the cell has
+    to be at least as wide as the widest glyph of the set.
+    """
+    font = ImageFont.truetype(path, size)
+    result = []
+    for ch in chars:
+        if ch == " ":
+            result.append((ch, []))
+            continue
+        bbox = font.getbbox(ch, anchor="ls")
+        img = Image.new("L", (64, 40), 0)
+        ImageDraw.Draw(img).text((0, ascent), ch, font=font, fill=255, anchor="ls")
+        left, right = max(0, bbox[0]), min(img.width, bbox[2])
+        cols = []
+        for x in range(left, right):
+            bits = 0
+            for y in range(top, top + height):
+                if 0 <= y < img.height and img.getpixel((x, y)) > 127:
+                    bits |= 1 << (y - top)
+            cols.append(bits)
+        if cell:
+            pad = cell - len(cols)
+            cols = [0] * (pad // 2) + cols + [0] * (pad - pad // 2)
+        result.append((ch, cols))
+    return result
+
+
+#                  file       size ascent top height  cell
+def fonts():
+    return [
+        # Jersey 10: capitals and ascenders 6 dots, descenders 1 dot -> 7 rows
+        ("flip7", JERSEY10, 11, 9, 3, 7, None, FULL),
+        # Jersey 15 fills a 16 dot module: capitals in rows 3..12
+        ("flip16", JERSEY15, 16, 13, 0, 16, None, FULL),
+        # fixed width digits, 6 and 10 dots high, with colon and dash for clocks
+        ("digits6", JERSEY10, 11, 9, 3, 6, 5, DIGITS),
+        ("digits10", JERSEY15, 16, 13, 3, 10, 7, DIGITS),
+    ]
+
+
+def c_name(ch):
+    return "0x%02X" % ord(ch) if ord(ch) < 0x80 else "0x%04X" % ord(ch)
+
+
+def emit(name, glyphs, height):
+    direct = [(c, g) for c, g in glyphs if ord(c) < 128]
+    extra = [(c, g) for c, g in glyphs if ord(c) >= 128]
+    by_code = {ord(c): g for c, g in direct}
+    columns, table, lines = [], [], []
+    offset = 0
+    for code in range(32, 127):
+        cols = by_code.get(code)
+        if cols is None:
+            table.append("    {0, 0},  // %s: not in this font" % repr(chr(code)))
+            continue
+        table.append("    {%d, %d},  // %s" % (offset, len(cols), repr(chr(code))))
+        columns.extend("0x%04X," % b for b in cols)
+        offset += len(cols)
+    extra_lines = []
+    for ch, cols in extra:
+        extra_lines.append("    {%s, {%d, %d}},  // %s" % (c_name(ch), offset, len(cols), repr(ch)))
+        columns.extend("0x%04X," % b for b in cols)
+        offset += len(cols)
+
+    var = name.upper()
+    lines.append("// ---- %s: %d dots high ----" % (name, height))
+    lines.append("const uint16_t k%sColumns[] = {" % var)
+    lines.extend("    " + c for c in columns)
+    lines.append("};")
+    lines.append("const Glyph k%sAscii[] = {" % var)
+    lines.extend(table)
+    lines.append("};")
+    lines.append("const ExtraGlyph k%sExtra[] = {" % var)
+    lines.extend(extra_lines)
+    lines.append("};")
+    lines.append("const Font k%s = {\"%s\", %d, k%sAscii, 95, k%sExtra, %d, k%sColumns};" % (
+        var, name, height, var, var, len(extra), var))
+    lines.append("")
+    return lines, dict(glyphs)
+
+
+def main():
+    lines = [
+        "// Generated by tools/gen_font.py - do not edit.",
+        "// Jersey 10 and Jersey 15, Copyright 2023 The Soft Type Project Authors,",
+        "// SIL Open Font License 1.1 (tools/fonts/OFL*.txt).",
+        "#pragma once",
+        "#include <stdint.h>",
+        "",
+        "namespace fd {",
+        "namespace text {",
+        "",
+        "// One character: a run of columns in Font::columns, bit 0 = top row.",
+        "// width 0 means the character is not in the font and is skipped.",
+        "struct Glyph { uint16_t offset; uint8_t width; };",
+        "struct ExtraGlyph { uint16_t code; Glyph glyph; };",
+        "",
+        "// A font: the jump table covers ASCII 32..126, `extra` holds the rest.",
+        "struct Font {",
+        "    const char* name;",
+        "    uint8_t height;        // dots",
+        "    const Glyph* ascii;",
+        "    uint8_t asciiCount;",
+        "    const ExtraGlyph* extra;",
+        "    uint8_t extraCount;",
+        "    const uint16_t* columns;",
+        "};",
+        "",
+    ]
+    for name, path, size, ascent, top, height, cell, chars in fonts():
+        glyphs = rasterise(path, size, ascent, top, height, chars, cell)
+        emitted, table = emit(name, glyphs, height)
+        lines.extend(emitted)
+        # proof sheet
+        print("%s (%d dots high):" % (name, height))
+        for text in ["12:34", "Hello Congress 40C3!", "NOW 11:00"]:
+            x = 0
+            rows = [[" "] * 240 for _ in range(height)]
+            for ch in text:
+                cols = table.get(ch)
+                if cols is None:
+                    continue
+                for i, bits in enumerate(cols):
+                    for y in range(height):
+                        if bits >> y & 1:
+                            rows[y][x + i] = "#"
+                x += len(cols) + (3 if ch == " " else 1)
+            print("  %s -> %d px" % (text, x))
+            for r in rows:
+                print("    " + "".join(r[:x]).rstrip())
+    lines.extend([
+        "}  // namespace text",
+        "}  // namespace fd",
+        "",
+    ])
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w") as f:
+        f.write("\n".join(lines))
+    print("wrote", OUT)
+
+
+if __name__ == "__main__":
+    main()

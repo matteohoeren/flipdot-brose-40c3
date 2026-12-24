@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <esp_random.h>
+#include <random>
+#include <esp_rom_sys.h>
+#include <algorithm>
 
 #define TAG "flip-controller"
 #define LOG_LOCAL_LEVEL ESP_LOG_INFO
@@ -62,14 +66,17 @@ void FlipdotDisplay::setTransitionMode(TransitionMode mode) {
 
 void FlipdotDisplay::setPixelsPerSecond(uint16_t pixelsPerSecond) {
     ESP_LOGD(TAG, "Setting pixels per second to %d", pixelsPerSecond);
-    lock();
-    this->pixelsPerSecond = pixelsPerSecond;
-    unlock();
 
     flipdot_driver_timing_config_t config;
 
     // in usecs
     int waitTime = 0;
+
+    // guard against a division by zero; 100 is the lowest setting
+    if (pixelsPerSecond < 100) pixelsPerSecond = 100;
+    lock();
+    this->pixelsPerSecond = pixelsPerSecond;
+    unlock();
 
     if (pixelsPerSecond <= 1000) {
         flipTime = 1000;
@@ -281,10 +288,11 @@ bool FlipdotDisplay::is_valid_index(int x, int y) {
 }
 
 void FlipdotDisplay::reshuffleRandomTrxMap() {
-    std::random_shuffle(randomTransitionMap, randomTransitionMap + n);
+    static std::mt19937 rng(esp_random());
+    std::shuffle(randomTransitionMap, randomTransitionMap + n, rng);
 }
 
 void FlipdotDisplay::wait() {
     vTaskDelay(waitTimeTask);
-    ets_delay_us(waitTimeUs);
+    esp_rom_delay_us(waitTimeUs);
 }

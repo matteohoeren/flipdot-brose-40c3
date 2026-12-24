@@ -1,6 +1,7 @@
 #include "ws2812controller.h"
 
 #include <freertos/task.h>
+#include <esp_timer.h>
 #include "../libs/nvs.h"
 
 #define TAG "ws2812-controller"
@@ -150,8 +151,10 @@ bool WS2812Controller::saveStateIfNecessary() {
 void WS2812Controller::saveState() {
     ESP_LOGI(TAG, "Saving state to flash");
 
+    Nvs::lock();
     Nvs::setBlob("led", "state", state, sizeof(color_t) * n);
     Nvs::commit();
+    Nvs::unlock();
 
     newState = false;
 }
@@ -160,7 +163,14 @@ void WS2812Controller::readState() {
     ESP_LOGI(TAG, "Reading state from flash");
 
     size_t size = sizeof(color_t) * n;
+    for (size_t i = 0; i < n; i++) endState[i] = color_t{{0, 0, 0, 0}};
+    Nvs::lock();
     Nvs::getBlob("led", "state", endState, &size);
+    Nvs::unlock();
+    if (size != sizeof(color_t) * n) {
+        ESP_LOGW(TAG, "Stored LED state has another length, starting dark");
+        for (size_t i = 0; i < n; i++) endState[i] = color_t{{0, 0, 0, 0}};
+    }
 
     loadingFromNvs = true;
     transition();

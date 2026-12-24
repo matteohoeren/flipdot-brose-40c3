@@ -1,47 +1,45 @@
 #ifndef WIFI_H_
 #define WIFI_H_
 
-#include <string>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
-#include <freertos/event_groups.h>
 #include <esp_wifi.h>
+#include <string>
+#include <vector>
 
 using namespace std;
 
-class Wifi {
+// Station with a fallback: without stored credentials the board opens an open
+// access point so the web UI can be used to configure it.
+namespace Wifi {
 
-public:
-	static void setup();
-	static string get_ip();
+    struct Network {
+        string ssid;
+        int rssi;
+        bool secured;
+    };
 
-	static string get_ssid();
-	static bool set_ssid(string ssid);
-	static string get_pass();
-	static bool set_pass(string pass);
+    void setup();
 
-	static bool enable();
-	static bool disable();
-	static bool is_enabled();
-	static bool is_connected();
+    string get_ip();
+    bool is_ap();             // running as access point
 
-private:
-	static EventGroupHandle_t wifi_status_bits;
-	static const uint32_t SBIT_CONNECTED = 0x00000001;
-	static const uint32_t SBIT_ACTIVE =    0x00000002;
-	static const int max_retries = 10;
-	static int number_of_retries;
-	//
-	static SemaphoreHandle_t ip_semaphore;
-	static esp_ip4_addr_t wifi_client_ip;
-	//
-	static wifi_config_t config;
-	static esp_timer_handle_t reconnect_timer;
+    string get_ssid();
+    bool set_ssid(string ssid);
+    string get_pass();
+    bool set_pass(string pass);
 
-	static void load_config();
-	static bool commit_config();
-	static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data);
-	static void reconnect_timer_callback(void* arg);
-};
+    bool enable();
+    bool disable();
+    bool is_enabled();
+    bool is_connected();
+    int rssi();
+
+    // Blocking scan, about two seconds.  Empty in access point mode.
+    vector<Network> scan();
+
+    // Connects again with the stored credentials.  In access point mode this
+    // restarts the board, because the Wi-Fi mode is fixed until then.
+    void reconnect();
+
+}
 
 #endif //WIFI_H_

@@ -3,10 +3,41 @@
 #define TAG "nvs"
 #define LOG_LOCAL_LEVEL ESP_LOG_INFO
 #include <esp_log.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 namespace Nvs {
 
+    namespace {
+        nvs_handle handle;
+        bool initialized = false;
+        string openedPage = "";
+    }
+
+    // All helpers share one NVS handle, so callers that touch more than one
+    // key wrap their sequence in lock()/unlock().  The helpers themselves are
+    // not reentrant.
+    static SemaphoreHandle_t nvs_mutex = nullptr;
+
+    bool lock() {
+        if (nvs_mutex == nullptr) {
+            nvs_mutex = xSemaphoreCreateMutex();
+        }
+        return xSemaphoreTake(nvs_mutex, portMAX_DELAY) == pdTRUE;
+    }
+
+    void unlock() {
+        if (nvs_mutex != nullptr) {
+            xSemaphoreGive(nvs_mutex);
+        }
+    }
+
 	void setup() {
+        // created once, before any other task can call lock()
+        if (nvs_mutex == nullptr) {
+            nvs_mutex = xSemaphoreCreateMutex();
+        }
+
 		esp_err_t initErr = nvs_flash_init();
 	    if (initErr == ESP_ERR_NVS_NO_FREE_PAGES || initErr == ESP_ERR_NVS_NEW_VERSION_FOUND) {
 	        ESP_LOGI(TAG, "Erasing NVS partition for reinitalization...");

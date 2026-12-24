@@ -1,6 +1,7 @@
 #include "flipdotdriver.h"
 
 #include <algorithm> //std::min/std::max
+#include <esp_rom_sys.h>
 
 FlipdotDriver::FlipdotDriver(int module_width_, int module_height_, int device_count_,
         flipdot_driver_pins_t* pins_,
@@ -24,7 +25,7 @@ FlipdotDriver::FlipdotDriver(int module_width_, int module_height_, int device_c
 void FlipdotDriver::init_spi() {
     esp_err_t ret;
 
-    spi_bus_config_t bus_config;
+    spi_bus_config_t bus_config = {};
     bus_config.miso_io_num = -1;
     bus_config.mosi_io_num = pins.ser;
     bus_config.sclk_io_num = pins.serclk;
@@ -34,7 +35,7 @@ void FlipdotDriver::init_spi() {
     bus_config.flags = SPICOMMON_BUSFLAG_MASTER;
     bus_config.intr_flags = 0;
 
-    spi_device_interface_config_t device_config;
+    spi_device_interface_config_t device_config = {};
     device_config.command_bits = 0;
     device_config.address_bits = 0;
     device_config.dummy_bits = 0;
@@ -50,9 +51,9 @@ void FlipdotDriver::init_spi() {
     device_config.pre_cb = 0;
     device_config.post_cb = 0;
 
-    ret = spi_bus_initialize(HSPI_HOST, &bus_config, 1);
+    ret = spi_bus_initialize(SPI2_HOST, &bus_config, SPI_DMA_CH_AUTO);
     ESP_ERROR_CHECK(ret);
-    ret = spi_bus_add_device(HSPI_HOST, &device_config, &spi);
+    ret = spi_bus_add_device(SPI2_HOST, &device_config, &spi);
     ESP_ERROR_CHECK(ret);
 
 }
@@ -126,7 +127,7 @@ void FlipdotDriver::flip(int x, int y, bool show) {
         buffer[4] = encode_status(device_x, 1);
     }
 
-    spi_transaction_t tx;
+    spi_transaction_t tx = {};
     tx.flags = 0;
     tx.cmd = 0;
     tx.addr = 0;
@@ -139,9 +140,9 @@ void FlipdotDriver::flip(int x, int y, bool show) {
     ESP_ERROR_CHECK(spi_device_transmit(spi, &tx));
     gpio_set_level(pins.rclk_conf, 1);
 
-    ets_delay_us(1);
+    esp_rom_delay_us(1);
     gpio_set_level(pins.oe_sel, 0);
-    ets_delay_us(show ? timing.set_usecs : timing.reset_usecs);
+    esp_rom_delay_us(show ? timing.set_usecs : timing.reset_usecs);
     gpio_set_level(pins.oe_sel, 1);
 }
 
@@ -149,7 +150,7 @@ void FlipdotDriver::select_device(int device) {
     uint8_t mask = 0x01;
     mask <<= (device - 1);
 
-    spi_transaction_t tx;
+    spi_transaction_t tx = {};
     tx.flags = 0;
     tx.cmd = 0;
     tx.addr = 0;
@@ -196,7 +197,7 @@ void FlipdotDriver::clear_registers() {
     gpio_set_level(pins.rclk_conf, 0);
     gpio_set_level(pins.rclk_sel, 0);
 
-    ets_delay_us(1);
+    esp_rom_delay_us(1);
 
     gpio_set_level(pins.rclk_conf, 1);
     gpio_set_level(pins.rclk_sel, 1);

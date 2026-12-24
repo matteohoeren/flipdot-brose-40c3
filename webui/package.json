@@ -1,0 +1,23 @@
+{
+  "name": "flipdot-webui",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Single-file web UI for the flip-dot display controller (embedded in the ESP32 flash)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "mock": "node mock/device.cjs"
+  },
+  "dependencies": {
+    "preact": "^10.27.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "vite-plugin-singlefile": "^2.3.0",
+    "ws": "^8.23.4"
+  }
+}

@@ -9,7 +9,10 @@
 class CommandInterpreter {
 
 public:
-    CommandInterpreter(size_t buffer_size, void (*responseHandler) (const uint8_t*, size_t), void (*connectionCloseHandler) ());
+    // `ctx` is handed back to the handlers so several sessions can share the
+    // same function (e.g. a pointer to the session struct).
+    CommandInterpreter(size_t buffer_size, void* ctx, void (*responseHandler) (void* ctx, const uint8_t*, size_t),
+                       void (*connectionCloseHandler) (void* ctx));
     ~CommandInterpreter();
 
     bool queue(uint8_t* data, size_t len);
@@ -39,8 +42,9 @@ private:
     State state = NEUTRAL;
     size_t cursor = 0;
 
-    void (*responseHandler) (const uint8_t* data, size_t len);
-    void (*connectionCloseHandler) ();
+    void* ctx;
+    void (*responseHandler) (void* ctx, const uint8_t* data, size_t len);
+    void (*connectionCloseHandler) (void* ctx);
 
     const uint8_t ACK = 0x80;
     const uint8_t WHOAMI = 0x81;

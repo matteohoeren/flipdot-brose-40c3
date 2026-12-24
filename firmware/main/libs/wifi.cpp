@@ -1,243 +1,284 @@
 #include "wifi.h"
 
 #include <string.h>
+
 #include <esp_event.h>
 #include <esp_log.h>
-#include <mdns.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/event_groups.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+
 #include "nvs.h"
+#include "../settings.h"
+using fd::settings;
 
-#define TAG "wlan"
-#define LOG_LOCAL_LEVEL ESP_LOG_VERBOSE
-#include <esp_log.h>
+#define TAG "wifi"
 
+namespace {
 
-const uint32_t Wifi::SBIT_CONNECTED;
-const uint32_t Wifi::SBIT_ACTIVE;
-const int Wifi::max_retries;
-int Wifi::number_of_retries = 0;
-EventGroupHandle_t Wifi::wifi_status_bits;
-SemaphoreHandle_t Wifi::ip_semaphore;
-esp_ip4_addr_t Wifi::wifi_client_ip;
-wifi_config_t Wifi::config;
-esp_timer_handle_t Wifi::reconnect_timer;
+constexpr int kMaxRetries = 10;
+constexpr uint64_t kRetryPeriodUs = 30 * 1000 * 1000;
 
-void Wifi::setup() {
+EventGroupHandle_t statusBits = nullptr;
+constexpr EventBits_t BIT_ACTIVE = 0x01;
+constexpr EventBits_t BIT_CONNECTED = 0x02;
+SemaphoreHandle_t ipSemaphore = nullptr;
+esp_ip4_addr_t stationIp = {};
+int retries = 0;
+bool apMode = false;
+esp_timer_handle_t reconnectTimer = nullptr;
+wifi_ap_record_t lastRecord = {};
 
-	wifi_status_bits = xEventGroupCreate();
-	bool active = Nvs::getBit("wifi", "active", false);
+bool loadConfig(wifi_config_t& config) {
+    memset(&config, 0, sizeof(config));
+    if (esp_wifi_get_config(WIFI_IF_STA, &config) != ESP_OK) return false;
+    return config.sta.ssid[0] != 0;
+}
 
-    esp_netif_set_ip4_addr(&wifi_client_ip, 0, 0, 0, 0);
-
-	ip_semaphore = xSemaphoreCreateBinary();
-	xSemaphoreGive(ip_semaphore);
-
-    esp_netif_t* netif = esp_netif_create_default_wifi_sta();
-    esp_netif_set_hostname(netif, DHCP_HOSTNAME);
-
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
-
-    esp_event_handler_instance_t instance_any_id;
-    esp_event_handler_instance_t instance_got_ip;
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &Wifi::wifi_event_handler, NULL, &instance_any_id));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &Wifi::wifi_event_handler, NULL, &instance_got_ip));
-
-    /*wifi_config_t wifi_config = {
-            .sta = {
-                    .ssid = "SSID",
-                    .password = "PASS",
-                     Setting a password implies station will connect to all security modes including WEP/WPA.
-                     * However these modes are deprecated and not advisable to be used. Incase your Access point
-                     * doesn't support WPA2, these mode can be enabled by commenting below line
-                    .threshold = {
-                            .authmode = WIFI_AUTH_WPA2_PSK,
-                    },
-                    .pmf_cfg = {
-                            .capable = true,
-                            .required = false
-                    },
-            },
-    };*/
-
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA) );
-    // last config is loaded from nvs automatically
-    //ESP_ERROR_CHECK(esp_wifi_set_config(ESP_IF_WIFI_STA, &wifi_config) );
-
-    ESP_LOGI(TAG, "wifi_init_sta finished.");
-
-    esp_timer_create_args_t timer_conf;
-	timer_conf.callback = reconnect_timer_callback;
-	timer_conf.dispatch_method = ESP_TIMER_TASK;
-	timer_conf.name = "reconnect_timer";
-	timer_conf.arg = NULL;
-	esp_timer_create(&timer_conf, &reconnect_timer);
-
-    if (active) {
-    	enable();
+void reconnectTimerCallback(void*) {
+    if ((xEventGroupGetBits(statusBits) & BIT_ACTIVE) != 0) {
+        ESP_LOGI(TAG, "Trying to reconnect ...");
+        esp_wifi_connect();
+    } else {
+        esp_timer_stop(reconnectTimer);
     }
 }
 
-bool Wifi::enable() {
-	if (is_enabled()) {
-		return true;
-	}
-
-	number_of_retries = 0;
-	esp_timer_stop(reconnect_timer);
-	esp_err_t ret = esp_wifi_start();
-
-	if (ret == ESP_OK) {
-		xEventGroupSetBits(wifi_status_bits, SBIT_ACTIVE);
-		Nvs::setBit("wifi", "active", true);
-		Nvs::commit();
-		return true;
-	}
-	return false;
+void startReconnectTimer() {
+    if (esp_timer_is_active(reconnectTimer)) return;
+    esp_timer_start_periodic(reconnectTimer, kRetryPeriodUs);
 }
 
-bool Wifi::disable() {
-	if (!is_enabled()) {
-		return true;
-	}
-
-	// for the reconnect timer not to reconnect immediately
-	xEventGroupClearBits(wifi_status_bits, SBIT_ACTIVE);
-
-	if (is_connected()) {
-		if (esp_wifi_disconnect() != ESP_OK) {
-			xEventGroupSetBits(wifi_status_bits, SBIT_ACTIVE);
-			return false;
-		}
-		xEventGroupClearBits(wifi_status_bits, SBIT_CONNECTED);
-	}
-
-	Nvs::setBit("wifi", "active", false);
-	Nvs::commit();
-	esp_err_t ret = esp_wifi_stop();
-
-	if (ret == ESP_OK) {
-		esp_timer_stop(reconnect_timer);
-		return true;
-	}
-
-	// disabling was not successful
-	xEventGroupSetBits(wifi_status_bits, SBIT_ACTIVE);
-	return false;
-}
-
-bool Wifi::is_enabled() {
-	return (xEventGroupGetBits(wifi_status_bits) & SBIT_ACTIVE) != 0;
-}
-
-bool Wifi::is_connected() {
-	return (xEventGroupGetBits(wifi_status_bits) & SBIT_CONNECTED) != 0;
-}
-
-string Wifi::get_ip() {
-
-	string result;
-	xSemaphoreTake(ip_semaphore, portMAX_DELAY);
-	{
-        char response[64];
-        sprintf(response, "%d.%d.%d.%d", IP2STR(&wifi_client_ip));
-        result = response;
-    }
-    xSemaphoreGive(ip_semaphore);
-
-    return result;
-}
-
-string Wifi::get_ssid() {
-	load_config();
-	return string((char*) config.sta.ssid);
-}
-
-bool Wifi::set_ssid(string ssid) {
-	load_config();
-	strcpy((char*) config.sta.ssid, ssid.c_str());
-    return commit_config();
-}
-
-string Wifi::get_pass() {
-	load_config();
-	return string((char*) config.sta.password);
-}
-
-bool Wifi::set_pass(string pass) {
-	load_config();
-	strcpy((char*) config.sta.password, pass.c_str());
-	return commit_config();
-}
-
-void Wifi::load_config() {
-	esp_wifi_get_config(ESP_IF_WIFI_STA, &config);
-}
-
-bool Wifi::commit_config() {
-	return esp_wifi_set_config(ESP_IF_WIFI_STA, &config) == ESP_OK;
-}
-
-void Wifi::wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data)
-{
-    if (event_base == WIFI_EVENT) {
-        switch (event_id) {
+void eventHandler(void*, esp_event_base_t base, int32_t id, void* data) {
+    if (base == WIFI_EVENT) {
+        switch (id) {
             case WIFI_EVENT_STA_START:
-                ESP_LOGI(TAG, "Subsystem started");
                 esp_wifi_connect();
                 break;
-
             case WIFI_EVENT_STA_CONNECTED:
                 ESP_LOGI(TAG, "Connected");
-                esp_timer_stop(reconnect_timer);
-                number_of_retries = 0;
+                esp_timer_stop(reconnectTimer);
+                retries = 0;
                 break;
-
-            case WIFI_EVENT_STA_DISCONNECTED:
-                ESP_LOGI(TAG, "Disconnected");
-
-                xEventGroupClearBits(wifi_status_bits, SBIT_CONNECTED);
-                xSemaphoreTake(ip_semaphore, portMAX_DELAY);
-                esp_netif_set_ip4_addr(&wifi_client_ip, 0, 0, 0, 0);
-                xSemaphoreGive(ip_semaphore);
-
-                if ((xEventGroupGetBits(wifi_status_bits) & SBIT_ACTIVE) != 0 && number_of_retries < max_retries) {
-                    ESP_LOGI(TAG, "Try to reconnect (retry %d of %d)...", number_of_retries + 1, max_retries);
-                    esp_wifi_connect();
-                    number_of_retries++;
-
-                    if (number_of_retries == max_retries) {
-                        ESP_ERROR_CHECK(esp_timer_start_periodic(reconnect_timer, 60000000));
+            case WIFI_EVENT_STA_DISCONNECTED: {
+                wifi_event_sta_disconnected_t* event = (wifi_event_sta_disconnected_t*) data;
+                ESP_LOGW(TAG, "Disconnected (reason %d)", event->reason);
+                xEventGroupClearBits(statusBits, BIT_CONNECTED);
+                xSemaphoreTake(ipSemaphore, portMAX_DELAY);
+                stationIp = {};
+                xSemaphoreGive(ipSemaphore);
+                if ((xEventGroupGetBits(statusBits) & BIT_ACTIVE) != 0) {
+                    if (++retries < kMaxRetries) {
+                        vTaskDelay(pdMS_TO_TICKS(500));
+                        esp_wifi_connect();
+                    } else {
+                        startReconnectTimer();
                     }
                 }
                 break;
-        }
-
-    } else if (event_base == IP_EVENT) {
-        switch (event_id) {
-            case IP_EVENT_STA_GOT_IP:
-
-                xSemaphoreTake(ip_semaphore, portMAX_DELAY);
-                {
-                    ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
-                    wifi_client_ip = event->ip_info.ip;
-                    ESP_LOGI(TAG, "IP-Address retrieved");
-                }
-                xSemaphoreGive(ip_semaphore);
-
-                xEventGroupSetBits(wifi_status_bits, SBIT_CONNECTED);
+            }
+            default:
                 break;
         }
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t* event = (ip_event_got_ip_t*) data;
+        xSemaphoreTake(ipSemaphore, portMAX_DELAY);
+        stationIp = event->ip_info.ip;
+        xSemaphoreGive(ipSemaphore);
+        ESP_LOGI(TAG, "Got IP " IPSTR, IP2STR(&event->ip_info.ip));
+        xEventGroupSetBits(statusBits, BIT_CONNECTED);
+    }
+}
+
+}  // namespace
+
+namespace Wifi {
+
+void setup() {
+    statusBits = xEventGroupCreate();
+    ipSemaphore = xSemaphoreCreateMutex();
+
+    wifi_init_config_t initConfig = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&initConfig));
+
+    wifi_config_t config;
+    bool configured = loadConfig(config);
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &eventHandler, nullptr, nullptr));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &eventHandler, nullptr, nullptr));
+
+    esp_timer_create_args_t timerConfig = {};
+    timerConfig.callback = reconnectTimerCallback;
+    timerConfig.name = "wifi-reconnect";
+    ESP_ERROR_CHECK(esp_timer_create(&timerConfig, &reconnectTimer));
+
+    fd::Settings s = fd::settings.get();
+    bool active = Nvs::getBit("wifi", "active", true);
+
+    if (configured && active) {
+        esp_netif_t* netif = esp_netif_create_default_wifi_sta();
+        esp_netif_set_hostname(netif, s.hostname);
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        xEventGroupSetBits(statusBits, BIT_ACTIVE);
+    } else {
+        ESP_LOGW(TAG, "No Wi-Fi configured, starting access point '%s'", s.hostname);
+        esp_netif_t* netif = esp_netif_create_default_wifi_ap();
+        esp_netif_set_hostname(netif, s.hostname);
+        wifi_config_t ap = {};
+        strlcpy((char*) ap.ap.ssid, s.hostname, sizeof(ap.ap.ssid));
+        ap.ap.ssid_len = strlen(s.hostname);
+        ap.ap.channel = 1;
+        ap.ap.max_connection = 4;
+        ap.ap.authmode = WIFI_AUTH_OPEN;
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
+        apMode = true;
     }
 
-    // TODO new event system
-    //mdns_handle_system_event(ctx, event);
+    ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_LOGI(TAG, "started (%s)", apMode ? "ap" : "station");
 }
 
-void Wifi::reconnect_timer_callback(void* arg) {
-	if ((xEventGroupGetBits(wifi_status_bits) & SBIT_ACTIVE) != 0) {
-		ESP_LOGI(TAG, "Periodic try to reconnect...");
-		esp_wifi_connect();
-	} else {
-		esp_timer_stop(reconnect_timer);
-	}
+string get_ip() {
+    char response[16] = "0.0.0.0";
+    if (apMode) {
+        esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+        esp_netif_ip_info_t info;
+        if (netif && esp_netif_get_ip_info(netif, &info) == ESP_OK) {
+            snprintf(response, sizeof(response), IPSTR, IP2STR(&info.ip));
+        }
+    } else if (ipSemaphore) {
+        xSemaphoreTake(ipSemaphore, portMAX_DELAY);
+        snprintf(response, sizeof(response), IPSTR, IP2STR(&stationIp));
+        xSemaphoreGive(ipSemaphore);
+    }
+    return response;
 }
+
+bool is_ap() {
+    return apMode;
+}
+
+string get_ssid() {
+    wifi_config_t config;
+    return loadConfig(config) ? string((char*) config.sta.ssid) : string();
+}
+
+bool set_ssid(string ssid) {
+    wifi_config_t config;
+    loadConfig(config);
+    strlcpy((char*) config.sta.ssid, ssid.c_str(), sizeof(config.sta.ssid));
+    return esp_wifi_set_config(WIFI_IF_STA, &config) == ESP_OK;
+}
+
+string get_pass() {
+    wifi_config_t config;
+    return loadConfig(config) ? string((char*) config.sta.password) : string();
+}
+
+bool set_pass(string pass) {
+    wifi_config_t config;
+    loadConfig(config);
+    if (pass.empty() || pass.size() >= 8) {
+        strlcpy((char*) config.sta.password, pass.c_str(), sizeof(config.sta.password));
+        return esp_wifi_set_config(WIFI_IF_STA, &config) == ESP_OK;
+    }
+    return false;
+}
+
+bool enable() {
+    if (apMode) return false;
+    if (is_enabled()) return true;
+    Nvs::lock();
+    Nvs::setBit("wifi", "active", true);
+    Nvs::commit();
+    Nvs::unlock();
+    if (esp_wifi_start() == ESP_OK) {
+        xEventGroupSetBits(statusBits, BIT_ACTIVE);
+        return true;
+    }
+    return false;
+}
+
+bool disable() {
+    if (apMode) return false;
+    if (!is_enabled()) return true;
+    xEventGroupClearBits(statusBits, BIT_ACTIVE);
+    esp_timer_stop(reconnectTimer);
+    esp_wifi_disconnect();
+    xEventGroupClearBits(statusBits, BIT_CONNECTED);
+    Nvs::lock();
+    Nvs::setBit("wifi", "active", false);
+    Nvs::commit();
+    Nvs::unlock();
+    if (esp_wifi_stop() == ESP_OK) return true;
+    xEventGroupSetBits(statusBits, BIT_ACTIVE);
+    return false;
+}
+
+bool is_enabled() {
+    return apMode || (xEventGroupGetBits(statusBits) & BIT_ACTIVE) != 0;
+}
+
+bool is_connected() {
+    return apMode || (xEventGroupGetBits(statusBits) & BIT_CONNECTED) != 0;
+}
+
+int rssi() {
+    if (apMode || esp_wifi_sta_get_ap_info(&lastRecord) != ESP_OK) return 0;
+    return lastRecord.rssi;
+}
+
+vector<Network> scan() {
+    vector<Network> result;
+    if (apMode || !is_enabled()) return result;
+
+    wifi_scan_config_t config = {};
+    config.show_hidden = false;
+    if (esp_wifi_scan_start(&config, true) != ESP_OK) return result;
+
+    uint16_t count = 0;
+    esp_wifi_scan_get_ap_num(&count);
+    if (count == 0) return result;
+    if (count > 24) count = 24;
+
+    wifi_ap_record_t records[24];
+    ESP_ERROR_CHECK(esp_wifi_scan_get_ap_records(&count, records));
+    for (int i = 0; i < count; i++) {
+        Network network;
+        network.ssid = string((char*) records[i].ssid);
+        network.rssi = records[i].rssi;
+        network.secured = records[i].authmode != WIFI_AUTH_OPEN;
+        result.push_back(network);
+    }
+    // strongest first
+    for (size_t i = 1; i < result.size(); i++) {
+        Network key = result[i];
+        size_t j = i;
+        while (j > 0 && result[j - 1].rssi < key.rssi) {
+            result[j] = result[j - 1];
+            j--;
+        }
+        result[j] = key;
+    }
+    return result;
+}
+
+void reconnect() {
+    if (apMode) {
+        // leave access point mode with the next start
+        esp_restart();
+        return;
+    }
+    retries = 0;
+    xEventGroupSetBits(statusBits, BIT_ACTIVE);
+    Nvs::lock();
+    Nvs::setBit("wifi", "active", true);
+    Nvs::commit();
+    Nvs::unlock();
+    esp_wifi_disconnect();
+    esp_wifi_connect();
+}
+
+}  // namespace Wifi
