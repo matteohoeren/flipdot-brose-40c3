@@ -1,18 +1,17 @@
 #include "shell.h"
 
-#include <ctype.h>
 #include <string.h>
 #include <time.h>
 
 #include <esp_log.h>
 #include <esp_system.h>
 
+#include "../engine/engine.h"
 #include "../libs/clock.h"
 
 #include "../chain/chain.h"
 #include "../drivers/ws2812driver.h"
 #include "../layout.h"
-#include "../data/schedule.h"
 #include "../settings.h"
 #include "../version.h"
 #include "../libs/wifi.h"
@@ -24,38 +23,6 @@ namespace fd {
 namespace shell {
 
 namespace {
-
-std::vector<std::string> tokenize(const std::string& line) {
-    std::vector<std::string> result;
-    size_t i = 0;
-    while (i < line.size()) {
-        while (i < line.size() && isspace((unsigned char) line[i])) i++;
-        size_t start = i;
-        while (i < line.size() && !isspace((unsigned char) line[i])) i++;
-        if (i > start) result.push_back(line.substr(start, i - start));
-    }
-    return result;
-}
-
-// Joins `args` from index `from`, so messages keep their spaces.
-std::string rest(const std::vector<std::string>& args, size_t from) {
-    std::string result;
-    for (size_t i = from; i < args.size(); i++) {
-        if (i > from) result += ' ';
-        result += args[i];
-    }
-    return result;
-}
-
-bool parseInt(const std::string& s, int& out) {
-    char* end;
-    out = (int) strtol(s.c_str(), &end, 10);
-    return !s.empty() && *end == 0;
-}
-
-bool argNo(const std::vector<std::string>& args, size_t index, int& out) {
-    return args.size() > index && parseInt(args[index], out);
-}
 
 std::string displayStatus();
 
@@ -70,7 +37,7 @@ std::string status() {
              "flip speed %u px/s, transition %s, default mode %s, idle timeout %u s\n"
              "display %s\n"
              "leds %u x %s\n",
-             FD_VERSION, modeName(st.mode), layout::width(), Frame::kHeight,
+             FD_VERSION, modes::name(st.mode), layout::width(), Frame::kHeight,
              (long long) (time(nullptr) - clock::bootWallClock()), (unsigned) esp_get_free_heap_size(), st.fps,
              Wifi::is_ap() ? "ap" : "station", Wifi::is_connected() ? "connected" : "down",
              Wifi::get_ip().c_str(), s.flip_speed, s.transition, s.default_mode, s.idle_timeout,
@@ -103,70 +70,29 @@ std::string chainStatus() {
     return result;
 }
 
-std::string clockStatus() {
-    fd::ClockStatus c = engine.getStatus().clock;
-    char buffer[96];
-    snprintf(buffer, sizeof(buffer), "clock %s, %d ms per card, turning %s%s\n", c.hours12 ? "12h" : "24h",
-             c.delay, c.direction ? "down" : "up", c.synced ? "" : ", time not synchronised");
-    return buffer;
-}
-
-std::string pongStatus() {
-    fd::PongStatus p = engine.getStatus().pong;
-    char buffer[160];
-    static const char* speed[] = {"slow", "normal", "fast"};
-    static const char* paddle[] = {"short", "normal", "long"};
-    static const char* cpu[] = {"easy", "normal", "hard"};
-    snprintf(buffer, sizeof(buffer),
-             "pong %d:%d, left %s, right %s%s\n"
-             "ball %s, paddle %s, cpu %s, %s\n",
-             p.left.score, p.right.score, p.left.human ? "human" : (p.left.cpu ? "cpu" : "manual"),
-             p.right.human ? "human" : (p.right.cpu ? "cpu" : "manual"), p.paused ? ", paused" : "",
-             speed[p.speed], paddle[p.paddle], cpu[p.cpu],
-             p.score > 0 ? ("first to " + std::to_string(p.score)).c_str() : "endless");
-    return buffer;
-}
-
-std::string fahrplanStatus() {
-    schedule::State state = schedule::state();
-    switch (state) {
-        case schedule::State::Idle: return "fahrplan: idle, 'fahrplan refresh' to load\n";
-        case schedule::State::Busy: return "fahrplan: loading ...\n";
-        case schedule::State::Error: return std::string("fahrplan: ") + schedule::error() + "\n";
-        case schedule::State::Ok: break;
-    }
-    schedule::Talk talks[8];
-    size_t n = schedule::copyTalks(talks, 8);
-    std::string result = "fahrplan: fetched " + std::to_string((long long) (time(nullptr) - schedule::fetchedAt())) +
-                         " s ago, next " + std::to_string(n) + " talks\n";
-    for (size_t i = 0; i < n; i++) {
-        result += std::string(talks[i].now ? "NOW  " : "NEXT ") + (talks[i].start + 11) + " " + talks[i].room +
-                  ": " + talks[i].name + "\n";
+// The names of the built modes, `a|b|c`, in the order the interfaces list them.
+std::string modeNames() {
+    std::string result;
+    for (int i = 0; i < kModeCount; i++) {
+        if (!result.empty()) result += '|';
+        result += modes::name(modes::ordered()[i]);
     }
     return result;
 }
 
 }  // namespace
 
-std::string lower(const std::string& s) {
-    std::string result = s;
-    for (char& c : result) c = (char) tolower((unsigned char) c);
-    return result;
-}
-
 const char* help() {
-    return
-        "help | status | whoami | reboot\n"
-        "mode ticker|canvas|life|pong|schedule|clock   text <message>\n"
-        "draw <x> <y> <0|1>   draw clear|fill|invert|random\n"
-        "pen up|down   move <dx> <dy>   cursor <x> <y>\n"
-        "life pause|play|clear|random   life rule conway|highlife|daynight|seeds|maze\n"
-        "life speed <1-30>   life wrap on|off\n"
-        "pong join left|right   pong up|down|stop [left|right]   pong leave   pong reset\n"
-        "pong speed slow|normal|fast   paddle short|normal|long   cpu easy|normal|hard\n"
-        "pong score <0-99>   pong pause|resume\n"
-        "clock 12h|24h   clock delay <10-250 ms>   clock up|down\n"
-        "fahrplan [refresh|url <url>|token <token>|lookahead <min>]\n"
+    // the general commands, then what every mode adds; built once, the set of
+    // modes does not change while the firmware runs
+    static std::string text = std::string("help | status | whoami | reboot\n") +
+                              "mode " + modeNames() + "\n";
+    for (int i = 0; i < kModeCount; i++) {
+        const Mode* mode = engine.mode(modes::ordered()[i]);
+        const char* lines = mode ? mode->help() : nullptr;
+        if (lines && lines[0]) text += std::string(lines) + "\n";
+    }
+    text +=
         "panels <1-8>                      this board drives n modules\n"
         "chain <boards 1-8> [addr] | chain off   RS485 chain, board 1 is the master (reboot to apply)\n"
         "led <r> <g> <b>   led fade immediate|linear-slow|linear-medium|linear-quick|slide-slow|slide-medium|slide-quick\n"
@@ -174,6 +100,7 @@ const char* help() {
         "speed <px/s>   transition ltr|rtl|random|down|up   default <mode>   hostname <name>\n"
         "timezone [POSIX TZ]              time zone of the clock, e.g. CET-1CEST,M3.5.0,M10.5.0/3\n"
         "wifi   wifi ssid <ssid>   wifi pass <password>   wifi on|off\n";
+    return text.c_str();
 }
 
 std::string execute(const std::string& line, const Session& session) {
@@ -181,11 +108,7 @@ std::string execute(const std::string& line, const Session& session) {
     if (args.empty()) return "";
 
     std::string cmd = lower(args[0]);
-    Event e{};
-    e.session = session;
     int value;
-
-    auto post = [&](Event ev) -> bool { return engine.post(ev); };
 
     if (cmd == "help" || cmd == "?") {
         return help();
@@ -198,208 +121,10 @@ std::string execute(const std::string& line, const Session& session) {
         vTaskDelay(pdMS_TO_TICKS(100));
         esp_restart();
     } else if (cmd == "mode") {
-        if (args.size() == 1) return std::string("mode ") + modeName(engine.getMode()) + "\n";
-        ModeId mode;
-        if (!parseMode(args[1].c_str(), mode)) return "ERR: unknown mode\n";
-        return engine.setMode(mode) ? std::string("mode ") + modeName(mode) + "\n" : "ERR: busy\n";
-    } else if (cmd == "text" || cmd == "ticker") {
-        if (args.size() < 2) return "ERR: text <message>\n";
-        if (!engine.setMode(ModeId::Ticker) || !engine.setText(rest(args, 1).c_str())) return "ERR: busy\n";
-        return "ticker set\n";
-    } else if (cmd == "draw") {
-        if (args.size() == 4 && parseInt(args[1], value)) {
-            int y, v;
-            if (!parseInt(args[2], y) || !parseInt(args[3], v)) return "ERR: draw <x> <y> <0|1>\n";
-            if (!engine.setPixel(value, y, v != 0)) return "ERR: busy\n";
-            return "ok\n";
-        }
-        if (args.size() == 2) {
-            std::string action = lower(args[1]);
-            int a = action == "clear" ? Event::CanvasClear : action == "fill" ? Event::CanvasFill
-                    : action == "invert" ? Event::CanvasInvert : action == "random" ? Event::CanvasRandom : -1;
-            if (a < 0) return "ERR: draw clear|fill|invert|random\n";
-            e.type = Event::CanvasAction;
-            e.a = a;
-            return post(e) ? "ok\n" : "ERR: busy\n";
-        }
-        return "ERR: draw <x> <y> <0|1> | draw clear|fill|invert|random\n";
-    } else if (cmd == "pen") {
-        if (args.size() != 2) return "ERR: pen up|down\n";
-        e.type = Event::Pen;
-        e.a = lower(args[1]) == "down" ? 1 : 0;
-        return post(e) ? "ok\n" : "ERR: busy\n";
-    } else if (cmd == "move") {
-        int dy;
-        if (!argNo(args, 1, value) || !argNo(args, 2, dy)) return "ERR: move <dx> <dy>\n";
-        e.type = Event::Move;
-        e.a = value;
-        e.b = dy;
-        return post(e) ? "ok\n" : "ERR: busy\n";
-    } else if (cmd == "cursor") {
-        int y;
-        if (!argNo(args, 1, value) || !argNo(args, 2, y)) return "ERR: cursor <x> <y>\n";
-        e.type = Event::CursorTo;
-        e.a = value;
-        e.b = y;
-        return post(e) ? "ok\n" : "ERR: busy\n";
-    } else if (cmd == "life") {
-        if (args.size() < 2) return "ERR: life pause|play|clear|random|rule|speed|wrap\n";
-        std::string action = lower(args[1]);
-        if (action == "pause" || action == "play" || action == "clear" || action == "random") {
-            e.type = Event::LifeAction;
-            e.a = action == "pause" ? Event::LifePause : action == "play" ? Event::LifePlay
-                   : action == "clear" ? Event::LifeClear : Event::LifeRandom;
-            return post(e) ? "ok\n" : "ERR: busy\n";
-        }
-        if (action == "rule") {
-            static const char* rules[] = {"conway", "highlife", "daynight", "seeds", "maze"};
-            if (args.size() != 3) return "ERR: life rule conway|highlife|daynight|seeds|maze\n";
-            std::string rule = lower(args[2]);
-            for (int i = 0; i < 5; i++) {
-                if (rule == rules[i]) {
-                    e.type = Event::LifeRule;
-                    e.a = i;
-                    if (!post(e)) return "ERR: busy\n";
-                    engine.setMode(ModeId::Life);
-                    return "rule " + rule + "\n";
-                }
-            }
-            return "ERR: unknown rule\n";
-        }
-        if (action == "speed") {
-            if (!argNo(args, 2, value) || value < 1 || value > 30) return "ERR: life speed <1-30>\n";
-            e.type = Event::LifeSpeed;
-            e.a = value;
-            return post(e) ? "speed " + std::to_string(value) + "\n" : "ERR: busy\n";
-        }
-        if (action == "wrap") {
-            if (args.size() != 3) return "ERR: life wrap on|off\n";
-            e.type = Event::LifeWrap;
-            e.a = lower(args[2]) == "on" ? 1 : 0;
-            return post(e) ? "ok\n" : "ERR: busy\n";
-        }
-        return "ERR: unknown life command\n";
-    } else if (cmd == "clock") {
-        if (args.size() < 2) return clockStatus();
-        std::string action = lower(args[1]);
-        e.type = Event::ClockOption;
-        if (action == "12h" || action == "24h") {
-            e.a = Event::ClockHours12;
-            e.b = action == "12h" ? 1 : 0;
-        } else if (action == "delay") {
-            if (!argNo(args, 2, value) || value < 10 || value > 250) return "ERR: clock delay <10-250 ms>\n";
-            e.a = Event::ClockDelay;
-            e.b = value;
-        } else if (action == "up" || action == "down") {
-            e.a = Event::ClockDirection;
-            e.b = action == "down" ? 1 : 0;
-        } else {
-            return clockStatus();
-        }
-        if (!post(e)) return "ERR: busy\n";
-        engine.setMode(ModeId::Clock);
-        return "ok\n";
-    } else if (cmd == "pong") {
-        if (args.size() < 2) return pongStatus();
-        std::string action = lower(args[1]);
-        if (action == "join") {
-            if (args.size() != 3 || (lower(args[2]) != "left" && lower(args[2]) != "right")) {
-                return "ERR: pong join left|right\n";
-            }
-            int side = lower(args[2]) == "left" ? 0 : 1;
-            fd::PongStatus p = engine.getStatus().pong;
-            if ((side == 0 ? p.left.human : p.right.human) && session.id != 0) return "ERR: side is taken\n";
-            e.type = Event::PongJoin;
-            e.a = side;
-            if (!post(e)) return "ERR: busy\n";
-            engine.setMode(ModeId::Pong);
-            return "joined " + lower(args[2]) + " (pong up|down|stop)\n";
-        }
-        if (action == "leave") {
-            e.type = Event::PongLeave;
-            e.a = args.size() > 2 ? (lower(args[2]) == "right" ? 1 : 0) : -1;
-            if (e.a < 0) {
-                for (int side = 0; side < 2; side++) {
-                    e.a = side;
-                    post(e);
-                }
-            } else if (!post(e)) {
-                return "ERR: busy\n";
-            }
-            return "left the game\n";
-        }
-        if (action == "reset") {
-            e.type = Event::PongReset;
-            return post(e) ? "ok\n" : "ERR: busy\n";
-        }
-        if (action == "pause" || action == "resume") {
-            e.type = Event::PongOption;
-            e.a = action == "pause" ? Event::PongPause : Event::PongResume;
-            return post(e) ? "ok\n" : "ERR: busy\n";
-        }
-        if (action == "speed" || action == "paddle" || action == "cpu") {
-            // three-way choices, slow/short/easy first
-            static const char* names[3][3] = {{"slow", "normal", "fast"}, {"short", "normal", "long"}, {"easy", "normal", "hard"}};
-            int option = action == "speed" ? Event::PongSpeed : action == "paddle" ? Event::PongPaddle : Event::PongCpu;
-            if (args.size() != 3) return "ERR: pong speed slow|normal|fast, paddle short|normal|long, cpu easy|normal|hard\n";
-            for (int v = 0; v < 3; v++) {
-                if (lower(args[2]) == names[option][v]) {
-                    e.type = Event::PongOption;
-                    e.a = option;
-                    e.b = v;
-                    return post(e) ? std::string(names[option][v]) + "\n" : "ERR: busy\n";
-                }
-            }
-            return "ERR: unknown value\n";
-        }
-        if (action == "score") {
-            if (!argNo(args, 2, value) || value < 0 || value > 99) return "ERR: pong score <0-99, 0 = endless>\n";
-            e.type = Event::PongOption;
-            e.a = Event::PongScore;
-            e.b = value;
-            return post(e) ? "ok\n" : "ERR: busy\n";
-        }
-        int dir = action == "up" ? -1 : action == "down" ? 1 : action == "stop" ? 0 : -2;
-        if (dir == -2) return pongStatus();
-        // moves the paddle(s) this session joined; with an explicit side it
-        // also works for one-shot transports like UDP
-        e.type = Event::PongDir;
-        e.b = dir;
-        if (args.size() > 2) {
-            e.a = lower(args[2]) == "right" ? 1 : 0;
-            return post(e) ? "ok\n" : "ERR: busy\n";
-        }
-        fd::PongStatus p = engine.getStatus().pong;
-        bool any = false;
-        for (int side = 0; side < 2; side++) {
-            bool human = side == 0 ? p.left.human : p.right.human;
-            if (!human || session.id == 0) {
-                e.a = side;
-                any = post(e) || any;
-            }
-        }
-        return any ? "ok\n" : "ERR: pong join left|right first\n";
-    } else if (cmd == "fahrplan" || cmd == "schedule") {
-        if (args.size() == 1) return fahrplanStatus();
-        std::string action = lower(args[1]);
-        Settings s = settings.get();
-        if (action == "refresh") {
-            schedule::requestRefresh();
-            return "loading ...\n";
-        } else if (action == "url") {
-            if (args.size() < 3) return "ERR: fahrplan url <url>\n";
-            strlcpy(s.schedule_url, rest(args, 2).c_str(), sizeof(s.schedule_url));
-        } else if (action == "token") {
-            if (args.size() < 3) return "ERR: fahrplan token <token>\n";
-            strlcpy(s.schedule_token, args[2].c_str(), sizeof(s.schedule_token));
-        } else if (action == "lookahead") {
-            if (!argNo(args, 2, value) || value < 5 || value > 240) return "ERR: fahrplan lookahead <5-240 minutes>\n";
-            s.schedule_lookahead = (uint8_t) value;
-        } else {
-            return "ERR: fahrplan refresh|url|token|lookahead\n";
-        }
-        settings.set(s);
-        return "saved\n";
+        if (args.size() == 1) return std::string("mode ") + modes::name(engine.getMode()) + "\n";
+        ModeId mode = modes::find(args[1].c_str());
+        if (mode == kNoMode) return "ERR: unknown mode\n";
+        return engine.setMode(mode) ? std::string("mode ") + modes::name(mode) + "\n" : "ERR: busy\n";
     } else if (cmd == "panels") {
         // one board, `n` Brose modules on its panel bus
         Settings s = settings.get();
@@ -474,12 +199,12 @@ std::string execute(const std::string& line, const Session& session) {
         settings.set(s);
         return "transition " + name + "\n";
     } else if (cmd == "default") {
-        ModeId mode;
-        if (args.size() != 2 || !parseMode(args[1].c_str(), mode)) return "ERR: default ticker|canvas|life|pong|schedule|clock\n";
+        ModeId mode = args.size() == 2 ? modes::find(args[1].c_str()) : kNoMode;
+        if (mode == kNoMode) return "ERR: default " + modeNames() + "\n";
         Settings s = settings.get();
-        strlcpy(s.default_mode, modeName(mode), sizeof(s.default_mode));
+        strlcpy(s.default_mode, modes::name(mode), sizeof(s.default_mode));
         settings.set(s);
-        return "default mode " + std::string(modeName(mode)) + "\n";
+        return "default mode " + std::string(modes::name(mode)) + "\n";
     } else if (cmd == "timezone") {
         if (args.size() == 1) return "timezone " + std::string(settings.get().timezone) + "\n";
         if (args.size() != 2 || args[1].size() >= sizeof(Settings::timezone) - 1) {
@@ -508,6 +233,10 @@ std::string execute(const std::string& line, const Session& session) {
         if (action == "off") return Wifi::disable() ? "wifi off\n" : "ERR: wifi off failed\n";
         return "ERR: wifi ssid <ssid> | wifi pass <password> | wifi on | wifi off\n";
     }
+
+    // everything else belongs to a mode: the first word is one of its commands
+    args[0] = cmd;
+    if (const Mode* mode = engine.modeForTextCommand(cmd.c_str())) return mode->command(args, session);
 
     return "ERR: unknown command, try 'help'\n";
 }

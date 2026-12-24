@@ -12,8 +12,8 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
-#include "../settings.h"
-#include "../version.h"
+#include "../../settings.h"
+#include "../../version.h"
 
 #define TAG "fahrplan"
 

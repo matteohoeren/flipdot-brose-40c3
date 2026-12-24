@@ -1,4 +1,4 @@
-import { MODES } from './types';
+import { KNOWN_MODES } from './types';
 import type { LogLine, Mode, UIState } from './types';
 
 const TAB_KEY = 'flipdot.tab';
@@ -6,7 +6,7 @@ const TAB_KEY = 'flipdot.tab';
 function initialTab(): UIState['tab'] {
   try {
     const t = localStorage.getItem(TAB_KEY);
-    if (t && (MODES as string[]).includes(t)) return t as Mode;
+    if (t && (KNOWN_MODES as string[]).includes(t)) return t as Mode;
   } catch {
     /* ignore */
   }
@@ -22,6 +22,7 @@ export const initialState: UIState = {
   frame: null,
   serverFrame: null,
   log: [],
+  modes: [...KNOWN_MODES],
   tab: initialTab(),
   joined: null,
   settingsOpen: false,

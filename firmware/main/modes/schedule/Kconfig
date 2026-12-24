@@ -1,0 +1,7 @@
+config FLIPDOT_MODE_SCHEDULE
+    bool "schedule: running and upcoming talks"
+    default y
+    help
+        Shows the running and the upcoming talks of the congress schedule
+        API. Needs Wi-Fi, a synchronised clock and an API token, and adds
+        the TLS stack and the HTTP client to the firmware.

@@ -10,7 +10,6 @@
 #include "chain/chain.h"
 #include "controllers/flipdotdisplay.h"
 #include "controllers/ws2812controller.h"
-#include "data/schedule.h"
 #include "drivers/flipdotdriver.h"
 #include "drivers/ws2812driver.h"
 #include "engine/engine.h"
@@ -117,7 +116,6 @@ extern "C" void app_main() {
     Wifi::setup();
     clock::setup();
     clock::applyTimezone(s.timezone);
-    schedule::begin();
 
     // show where to find us until somebody interacts
     char bootText[160];
@@ -127,7 +125,7 @@ extern "C" void app_main() {
         snprintf(bootText, sizeof(bootText), "%s " FD_VERSION "  http://%s.local  telnet %s", FD_NAME, s.hostname,
                  s.hostname);
     }
-    engine.start(display, ModeId::Ticker, bootText, 60);
+    engine.start(display, modes::find("ticker"), bootText, 60);
 
     chain::startSlaveReceiver();
     http::start();

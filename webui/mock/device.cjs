@@ -152,7 +152,9 @@ const sanitize = (s) =>
 // practice: the loop at the end blocks as long as the real controller would.
 
 const STEP = 40; // ms per pixel, 25 px/s
-const MODES = ['ticker', 'canvas', 'life', 'pong', 'schedule', 'clock'];
+// The modes the simulated firmware was built with; FLIPDOT_MOCK_MODES=life,pong
+// or a name this UI does not know shows how the UI copes with both.
+const MODES = (process.env.FLIPDOT_MOCK_MODES || 'ticker,canvas,life,pong,schedule,clock').split(',').map((m) => m.trim()).filter(Boolean);
 
 const ticker = { text: '', start: Date.now() + 500, width: 0 };
 function tickerSet(text, now = Date.now()) {
@@ -690,6 +692,7 @@ function statusJson() {
     version: VERSION,
     uptime: Math.round(process.uptime()),
     mode: state.mode,
+    modes: MODES,
     hostname,
     ip: '10.0.0.5',
     free_heap: 150000,
@@ -920,7 +923,7 @@ function runCommand(line, session = null) {
 // ---- WebSocket: frames out, commands in ----
 
 wss.on('connection', (ws) => {
-  ws.send(JSON.stringify({ t: 'hello', w: state.w, h: 16, nodes: layout.boards, board: layout.board, boards: layout.boards, panels_per_node: layout.panels, panel_w: 28, version: VERSION }));
+  ws.send(JSON.stringify({ t: 'hello', w: state.w, h: 16, nodes: layout.boards, board: layout.board, boards: layout.boards, panels_per_node: layout.panels, panel_w: 28, version: VERSION, modes: MODES }));
   ws.send(Buffer.from(state.frame));
   ws.on('message', (data) => {
     let m;

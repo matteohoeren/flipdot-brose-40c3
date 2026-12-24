@@ -12,13 +12,16 @@ import { SettingsOverlay } from './panels/Settings';
 import { ClockPanel } from './panels/Clock';
 import { TerminalPanel } from './panels/Terminal';
 import { CanvasPanel, TickerPanel } from './panels/Ticker';
+import { GenericPanel } from './panels/Generic';
 import { connect, disconnect } from './socket';
 import { setTab, store } from './store';
 import { useStore } from './useStore';
-import { MODES } from './types';
-import type { Mode } from './types';
+import { isKnownMode, modeLabel } from './types';
+import type { KnownMode, Mode } from './types';
 
-const PANELS: Record<Mode, preact.ComponentType> = {
+// what this UI offers for the modes it knows; any other mode gets the
+// terminal and the preview
+const PANELS: Record<KnownMode, preact.ComponentType> = {
   ticker: TickerPanel,
   canvas: CanvasPanel,
   life: LifePanel,
@@ -27,8 +30,12 @@ const PANELS: Record<Mode, preact.ComponentType> = {
   clock: ClockPanel,
 };
 
-function isMode(m: unknown): m is Mode {
-  return MODES.includes(m as Mode);
+// The modes the device reports, when it reports them (older firmware does not).
+function modesOf(status: { modes?: unknown } | null): Mode[] | null {
+  const list = status?.modes;
+  if (!Array.isArray(list)) return null;
+  const modes = list.filter((m): m is Mode => typeof m === 'string' && m.length > 0);
+  return modes.length ? modes : null;
 }
 
 export function App() {
@@ -37,7 +44,7 @@ export function App() {
     const poll = () => {
       api
         .status()
-        .then((s) => store.set({ status: s }))
+        .then((s) => store.set({ status: s, modes: modesOf(s) ?? store.state.modes }))
         .catch(() => {});
     };
     poll();
@@ -67,6 +74,7 @@ export function App() {
 
   const mode = useStore((s) => s.st?.mode ?? s.status?.mode ?? null);
   const tab = useStore((s) => s.tab);
+  const modes = useStore((s) => s.modes);
   const notice = useStore((s) => s.notice);
   const hello = useStore((s) => s.hello);
   // after a (re)connect the device may have rebooted with another setup:
@@ -74,7 +82,7 @@ export function App() {
   useEffect(() => {
     api
       .status()
-      .then((s) => store.set({ status: s }))
+      .then((s) => store.set({ status: s, modes: modesOf(s) ?? store.state.modes }))
       .catch(() => {});
   }, [hello]);
 
@@ -82,17 +90,19 @@ export function App() {
 
   // follow mode changes made elsewhere (telnet, another phone, idle timeout)
   useEffect(() => {
-    if (mode && isMode(mode) && mode !== tab) setTab(mode);
+    if (mode && mode !== tab) setTab(mode);
   }, [mode]);
 
-  const active: Mode = isMode(tab) ? tab : 'ticker';
-  const Panel = PANELS[active];
+  // a tab the device does not have (switched off in its firmware) falls back
+  // to the ticker
+  const active: Mode = modes.includes(tab) ? tab : modes.includes('ticker') ? 'ticker' : modes[0];
+  const Panel = isKnownMode(active) ? PANELS[active] : GenericPanel;
   const url = location.href;
 
   return (
     <>
       <div class="sticky">
-        <TopBar mode={mode ?? '…'} />
+        <TopBar mode={mode ? modeLabel(mode) : '…'} />
         <DisplayPreview mode={mode ?? active} />
         {slave && (
           <p class="hint chain-note">
@@ -105,9 +115,9 @@ export function App() {
       <main class="layout">
         <div class="col">
           <ModeSwitcher active={active} />
-          <Panel key={active} />
+          <Panel key={active} name={active} />
           <TerminalPanel />
-          <FahrplanBox />
+          {modes.includes('schedule') && <FahrplanBox />}
         </div>
         <div class="col">
           <LedsPanel />

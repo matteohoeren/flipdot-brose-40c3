@@ -54,12 +54,13 @@ void Engine::start(FlipdotDisplay* display, ModeId initialMode, const char* init
     idleTimeout = initialIdleSecs;
     settings.setTickerText(initialText);
 
-    modes[(int) ModeId::Ticker] = createTickerMode(width);
-    modes[(int) ModeId::Canvas] = createCanvasMode(width);
-    modes[(int) ModeId::Life] = createLifeMode(width);
-    modes[(int) ModeId::Pong] = createPongMode(width);
-    modes[(int) ModeId::Schedule] = createScheduleMode(width);
-    modes[(int) ModeId::Clock] = createClockMode(width);
+    // every mode gets its instance and, with it, the id events name it by
+    for (int i = 0; i < kModeCount; i++) {
+        instance[i + 1] = kModeTable[i]->create(width);
+        if (instance[i + 1]) instance[i + 1]->id_ = (ModeId) (i + 1);
+    }
+    modes::ordered();   // sorts the list once, before the interfaces use it
+    canvasId = modes::find("canvas");
 
     localBits = new BitArray(layout::boardWidth() * Frame::kHeight);
 
@@ -98,7 +99,15 @@ bool Engine::post(Event e) {
     return true;
 }
 
+bool Engine::endSession(const Session& session) {
+    Event e{};
+    e.type = Event::SessionEnd;
+    e.session = session;
+    return post(e);
+}
+
 bool Engine::setMode(ModeId mode) {
+    if (mode == kNoMode || !instance[mode]) return false;
     Event e{};
     e.type = Event::SetMode;
     e.a = (int) mode;
@@ -217,12 +226,37 @@ ModeId Engine::getMode() {
     return activeId;
 }
 
+const Mode* Engine::mode(ModeId id) const {
+    return modes::valid(id) ? instance[id] : nullptr;
+}
+
+const Mode* Engine::modeForTextCommand(const char* word) const {
+    for (int i = 0; i < kModeCount; i++) {
+        const Mode* mode = instance[modes::ordered()[i]];
+        if (!mode) continue;
+        for (const char* const* w = mode->textCommands(); w && *w; w++) {
+            if (!strcasecmp(word, *w)) return mode;
+        }
+    }
+    return nullptr;
+}
+
+const Mode* Engine::modeForWebsocket(const char* type) const {
+    for (int i = 0; i < kModeCount; i++) {
+        const Mode* mode = instance[modes::ordered()[i]];
+        if (!mode) continue;
+        for (const char* const* t = mode->websocketTypes(); t && *t; t++) {
+            if (!strcmp(type, *t)) return mode;
+        }
+    }
+    return nullptr;
+}
+
 Status Engine::getStatus() {
     Status s;
     if (mutex == nullptr) return s;
     xSemaphoreTake(mutex, portMAX_DELAY);
     s = published;
-    s.fps = fps;
     xSemaphoreGive(mutex);
     return s;
 }
@@ -245,13 +279,13 @@ bool Engine::chainOnline(int addr) {
 
 void Engine::switchMode(ModeId mode, int64_t now) {
     if (active) active->exit();
-    // the ticker shows a message somebody sent; without one it shows the
-    // default text
-    if (mode == ModeId::Ticker && activeId != ModeId::Ticker) settings.setTickerText("");
-    active = modes[(int) mode];
-    activeId = mode;
-    if (active) active->enter(now);
-    ESP_LOGI(TAG, "mode %s", modeName(mode));
+    ModeId previous = activeId;
+    active = instance[mode];
+    activeId = active ? mode : kNoMode;
+    // the mode decides what a switch means to it; the ticker, for one, drops
+    // a message somebody sent and shows the default text again
+    if (active) active->enter(now, previous);
+    ESP_LOGI(TAG, "mode %s", modes::name(activeId));
 }
 
 void Engine::dispatch(const Event& e, int64_t now) {
@@ -261,16 +295,30 @@ void Engine::dispatch(const Event& e, int64_t now) {
         return;
     }
 
+    // every mode lets go of whatever it bound to the connection
+    if (e.type == Event::SessionEnd) {
+        for (int i = 1; i <= kModeCount; i++) {
+            if (instance[i]) instance[i]->sessionEnded(e.session);
+        }
+        return;
+    }
+
     // drawing on the canvas from any other mode switches to the canvas, the
     // pixel would be invisible otherwise
-    if (activeId != ModeId::Canvas &&
+    if (canvasId != kNoMode && activeId != canvasId &&
         (e.type == Event::Pixel || e.type == Event::CanvasAction || e.type == Event::LegacyFrame ||
          e.type == Event::LegacyScroll || e.type == Event::Pen || e.type == Event::Move ||
          e.type == Event::CursorTo)) {
-        switchMode(ModeId::Canvas, now);
+        switchMode(canvasId, now);
     }
 
-    if (active) active->handle(e, now);
+    if (e.type == Event::Mode) {
+        // reaches its mode whether or not that is the active one, so options
+        // can be set before the switch to the mode is processed
+        if (e.a > 0 && e.a <= kModeCount && instance[e.a]) instance[e.a]->handle(e, now);
+    } else if (active) {
+        active->handle(e, now);
+    }
 }
 
 void Engine::present(const Frame& frame) {
@@ -337,23 +385,19 @@ void Engine::run() {
         {
             Status s;
             s.mode = activeId;
-            if (activeId == ModeId::Life) s.life = active->lifeStatus();
-            if (activeId == ModeId::Pong) s.pong = active->pongStatus();
-            if (activeId == ModeId::Clock) s.clock = active->clockStatus();
+            if (active) s.detailLen = active->writeStatus(s.detail, sizeof(s.detail));
+            s.fps = fps;
             xSemaphoreTake(mutex, portMAX_DELAY);
             published = s;
             xSemaphoreGive(mutex);
         }
 
         // idle timeout: give the display back to the default mode
-        if (idleTimeout > 0 && (activeId == ModeId::Ticker || activeId == ModeId::Canvas ||
-                                (activeId == ModeId::Pong && !active->hasPlayers()))) {
+        if (active && active->yields()) {
             uint16_t timeout = bootIdle ? idleTimeout : settings.get().idle_timeout;
             if (timeout > 0 && now - lastInteraction > (int64_t) timeout * 1000000) {
-                Settings s = settings.get();
-                ModeId next;
-                if (parseMode(s.default_mode, next) && next != activeId) {
-                    if (next == ModeId::Ticker) settings.setTickerText("");
+                ModeId next = modes::find(settings.get().default_mode);
+                if (next != kNoMode && next != activeId) {
                     bootIdle = false;
                     switchMode(next, now);
                     lastInteraction = now;   // a fresh round for the default mode

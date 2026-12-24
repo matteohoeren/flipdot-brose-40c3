@@ -5,6 +5,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+#include "engine/mode.h"
 #include "libs/nvs.h"
 #include "drivers/ws2812driver.h"
 #include "version.h"
@@ -34,27 +35,10 @@ bool isTransition(const char* s) {
 
 }  // namespace
 
-bool parseMode(const char* name, ModeId& out) {
-    if (name == nullptr) return false;
-    if (!strcasecmp(name, "ticker") || !strcasecmp(name, "text")) { out = ModeId::Ticker; return true; }
-    if (!strcasecmp(name, "canvas") || !strcasecmp(name, "draw")) { out = ModeId::Canvas; return true; }
-    if (!strcasecmp(name, "life") || !strcasecmp(name, "game")) { out = ModeId::Life; return true; }
-    if (!strcasecmp(name, "pong")) { out = ModeId::Pong; return true; }
-    if (!strcasecmp(name, "schedule") || !strcasecmp(name, "fahrplan")) { out = ModeId::Schedule; return true; }
-    if (!strcasecmp(name, "clock")) { out = ModeId::Clock; return true; }
-    return false;
-}
-
-const char* modeName(ModeId mode) {
-    switch (mode) {
-        case ModeId::Ticker: return "ticker";
-        case ModeId::Canvas: return "canvas";
-        case ModeId::Life: return "life";
-        case ModeId::Pong: return "pong";
-        case ModeId::Schedule: return "schedule";
-        case ModeId::Clock: return "clock";
-    }
-    return "?";
+// The mode the display falls back to when the stored one is not built in:
+// the usual default, or the ticker, which is always there.
+const char* fallbackMode() {
+    return modes::find("life") != kNoMode ? "life" : "ticker";
 }
 
 void SettingsStore::validate(Settings& s) {
@@ -66,8 +50,9 @@ void SettingsStore::validate(Settings& s) {
 
     if (s.hostname[0] == 0) copyString(s.hostname, sizeof(s.hostname), "flipdot-km");
 
-    ModeId mode;
-    if (!parseMode(s.default_mode, mode)) copyString(s.default_mode, sizeof(s.default_mode), "life");
+    // a mode that is not built in (switched off, or another name) cannot be the default
+    ModeId mode = modes::find(s.default_mode);
+    if (mode == kNoMode) copyString(s.default_mode, sizeof(s.default_mode), fallbackMode());
 
     if (s.flip_speed < 100) s.flip_speed = 100;
     if (s.flip_speed > 5000) s.flip_speed = 5000;

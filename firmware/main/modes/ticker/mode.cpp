@@ -1,5 +1,6 @@
-#include "engine.h"
-#include "../gfx/text.h"
+#include "../../engine/mode.h"
+#include "../../engine/engine.h"
+#include "../../gfx/text.h"
 
 namespace fd {
 namespace {
@@ -14,7 +15,11 @@ class TickerMode : public Mode {
 public:
     explicit TickerMode(int width) : width_(width) {}
 
-    void enter(int64_t now) override {
+    void enter(int64_t now, ModeId previous) override {
+        // the ticker shows a message somebody sent; switching to it from
+        // another mode shows the default text instead.  At boot there is no
+        // previous mode, and the message is the boot message.
+        if (previous != kNoMode && previous != id()) settings.setTickerText("");
         start_ = now + kLead;
         measure();
     }
@@ -41,12 +46,40 @@ public:
     }
 
     void handle(const Event& e, int64_t now) override {
-        if (e.type == Event::SetText && e.text) {
-            text::sanitize(e.text, message_, sizeof(message_));
-            if (message_[0] == 0) copyDefault();
-            measure();
-            start_ = now + kLead;
-        }
+        if (e.type != Event::SetText || !e.text) return;
+        text::sanitize(e.text, message_, sizeof(message_));
+        if (message_[0] == 0) copyDefault();
+        measure();
+        start_ = now + kLead;
+    }
+
+    // `text <message>` (also `ticker <message>`): shows the message right away.
+    bool yields() const override { return true; }
+    const char* const* textCommands() const override {
+        static const char* const words[] = {"text", "ticker", nullptr};
+        return words;
+    }
+    const char* const* websocketTypes() const override {
+        static const char* const types[] = {"text", nullptr};
+        return types;
+    }
+    const char* help() const override { return "text <message>"; }
+
+    std::string command(const std::vector<std::string>& args, const Session& from) const override {
+        (void) from;
+        if (args.size() < 2) return "ERR: text <message>\n";
+        // the mode event goes first so the ticker receives the text
+        if (!engine.setMode(id()) || !engine.setText(join(args, 1).c_str())) return "ERR: busy\n";
+        return "ticker set\n";
+    }
+
+    void websocket(cJSON* json, const Session& from) const override {
+        (void) from;
+        cJSON* text = cJSON_GetObjectItemCaseSensitive(json, "text");
+        if (!cJSON_IsString(text)) return;
+        // the mode event goes first so the ticker receives the text
+        engine.setMode(id());
+        engine.setText(text->valuestring);
     }
 
 private:
@@ -77,8 +110,6 @@ private:
 
 }  // namespace
 
-Mode* createTickerMode(int width) {
-    return new TickerMode(width);
-}
+REGISTER_MODE(TickerMode, ticker, 10)
 
 }  // namespace fd

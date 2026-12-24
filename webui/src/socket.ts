@@ -1,6 +1,6 @@
 // WebSocket connection to ws://<page host>/ws with automatic reconnect + backoff.
 import { appendLog, store, toast } from './store';
-import type { Hello, StateMsg } from './types';
+import type { Hello, Mode, StateMsg } from './types';
 
 let ws: WebSocket | null = null;
 let retry = 0;
@@ -73,6 +73,15 @@ export function disconnect(): void {
   store.set({ conn: 'offline', retries: 0 });
 }
 
+// The modes the device was built with; until it says so (older firmware
+// never does) every known mode is offered.
+function modesOf(msg: { modes?: unknown }): Mode[] {
+  const list = msg.modes;
+  if (!Array.isArray(list)) return store.state.modes;
+  const modes = list.filter((m): m is Mode => typeof m === 'string' && m.length > 0);
+  return modes.length ? modes : store.state.modes;
+}
+
 function onJson(text: string): void {
   let msg: Record<string, unknown>;
   try {
@@ -82,7 +91,7 @@ function onJson(text: string): void {
   }
   switch (msg.t) {
     case 'hello':
-      store.set({ hello: msg as unknown as Hello });
+      store.set({ hello: msg as unknown as Hello, modes: modesOf(msg) });
       break;
     case 'state':
       store.set({ st: msg as unknown as StateMsg });

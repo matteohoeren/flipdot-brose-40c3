@@ -5,20 +5,13 @@
 
 namespace fd {
 
-enum class ModeId : uint8_t { Ticker = 0, Canvas, Life, Pong, Schedule, Clock };
-constexpr int kModeCount = 6;
-
-// Mode ids by name, `ticker`, `canvas`, `life`, `pong`, `schedule`.
-bool parseMode(const char* name, ModeId& out);
-const char* modeName(ModeId mode);
-
 // Everything the user can configure, stored as one NVS blob.  Defaults are
 // applied field by field when a stored value is missing or implausible.
 struct Settings {
     uint16_t version = 1;
 
     char hostname[32] = "flipdot-km";
-    char default_mode[12] = "life";
+    char default_mode[12] = "life";   // name of a built mode (engine/mode.h), so 11 characters at most
     uint16_t flip_speed = 2000;       // pixels per second, 100..5000
     char transition[8] = "ltr";       // ltr | rtl | random | down | up
     uint16_t idle_timeout = 300;      // seconds, 0 = never

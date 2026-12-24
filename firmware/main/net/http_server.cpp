@@ -12,10 +12,8 @@
 #include "../layout.h"
 #include "../drivers/ws2812driver.h"
 #include "../buffers/ws2812buffer.h"
-#include "../data/schedule.h"
 #include "../libs/clock.h"
 #include "../engine/engine.h"
-#include "../libs/clock.h"
 #include "../libs/wifi.h"
 #include "../leds.h"
 #include "../settings.h"
@@ -81,6 +79,14 @@ void sendWsFrameTo(int fd, const uint8_t* data, size_t len) {
     sendWs(fd, HTTPD_WS_TYPE_BINARY, data, len);
 }
 
+// The names of the built modes, so a client shows only what this firmware has.
+void addModes(cJSON* json) {
+    cJSON* modes = cJSON_AddArrayToObject(json, "modes");
+    for (int i = 0; i < kModeCount; i++) {
+        cJSON_AddItemToArray(modes, cJSON_CreateString(modes::name(modes::ordered()[i])));
+    }
+}
+
 // Adds the boards ("nodes") of the virtual display to `json`.  A slave only
 // knows about itself, the master reports the whole chain.
 void addNodes(cJSON* json) {
@@ -93,22 +99,6 @@ void addNodes(cJSON* json) {
         cJSON_AddBoolToObject(node, "online", Engine::chainOnline(addr));
         cJSON_AddItemToArray(nodes, node);
     }
-}
-
-void sendJson(httpd_req_t* req, cJSON* json, int status = 200) {
-    char* text = cJSON_PrintUnformatted(json);
-    cJSON_Delete(json);
-    httpd_resp_set_status(req, status == 200 ? "200 OK" : "400 Bad Request");
-    httpd_resp_set_type(req, HTTPD_TYPE_JSON);
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_sendstr(req, text);
-    cJSON_free(text);
-}
-
-void sendError(httpd_req_t* req, const char* message) {
-    cJSON* json = cJSON_CreateObject();
-    cJSON_AddStringToObject(json, "error", message);
-    sendJson(req, json, 400);
 }
 
 bool readBody(httpd_req_t* req, std::string& body) {
@@ -138,7 +128,8 @@ void addStatus(cJSON* json) {
 
     cJSON_AddStringToObject(json, "version", FD_VERSION);
     cJSON_AddNumberToObject(json, "uptime", (double) (time(nullptr) - clock::bootWallClock()));
-    cJSON_AddStringToObject(json, "mode", modeName(st.mode));
+    cJSON_AddStringToObject(json, "mode", modes::name(st.mode));
+    addModes(json);
     cJSON_AddStringToObject(json, "hostname", s.hostname);
     cJSON_AddStringToObject(json, "ip", Wifi::get_ip().c_str());
     cJSON_AddNumberToObject(json, "free_heap", esp_get_free_heap_size());
@@ -179,68 +170,23 @@ void addStatus(cJSON* json) {
     cJSON_AddStringToObject(led, "type", ledTypeName(ledDriver ? ledDriver->get_type() : LedType::WS2812));
 }
 
-const char* lifeRuleName(int rule) {
-    static const char* rules[] = {"conway", "highlife", "daynight", "seeds", "maze"};
-    return rule >= 0 && rule < 5 ? rules[rule] : "?";
-}
-
+// The "state" message, pushed to the websocket clients about five times a
+// second.  The modes add their own part (life, pong, clock) while they run.
 cJSON* stateJson() {
     cJSON* json = cJSON_CreateObject();
     fd::Status st = engine.getStatus();
     cJSON_AddStringToObject(json, "t", "state");
-    cJSON_AddStringToObject(json, "mode", modeName(st.mode));
-    cJSON_AddNumberToObject(json, "gen", st.life.generation);
-    cJSON_AddNumberToObject(json, "pop", st.life.population);
+    cJSON_AddStringToObject(json, "mode", modes::name(st.mode));
     cJSON_AddNumberToObject(json, "fps", st.fps);
 
-    if (st.mode == ModeId::Life) {
-        cJSON* life = cJSON_AddObjectToObject(json, "life");
-        cJSON_AddBoolToObject(life, "running", st.life.running);
-        cJSON_AddStringToObject(life, "rule", lifeRuleName(st.life.rule));
-        cJSON_AddNumberToObject(life, "speed", st.life.speed);
-        cJSON_AddBoolToObject(life, "wrap", st.life.wrap);
-    } else {
-        cJSON_AddNullToObject(json, "life");
-    }
-
-    if (st.mode == ModeId::Pong) {
-        cJSON* pong = cJSON_AddObjectToObject(json, "pong");
-        cJSON* ball = cJSON_AddArrayToObject(pong, "ball");
-        cJSON_AddItemToArray(ball, cJSON_CreateNumber(st.pong.ballX));
-        cJSON_AddItemToArray(ball, cJSON_CreateNumber(st.pong.ballY));
-        for (int side = 0; side < 2; side++) {
-            const fd::PongSide& s = side == 0 ? st.pong.left : st.pong.right;
-            cJSON* obj = cJSON_AddObjectToObject(pong, side == 0 ? "left" : "right");
-            cJSON_AddNumberToObject(obj, "y", s.y);
-            cJSON_AddNumberToObject(obj, "score", s.score);
-            cJSON_AddNumberToObject(obj, "dir", s.dir);
-            if (s.human) cJSON_AddStringToObject(obj, "player", "web");
-            else if (s.cpu) cJSON_AddStringToObject(obj, "player", "cpu");
-            else cJSON_AddNullToObject(obj, "player");
-            cJSON_AddBoolToObject(obj, "joined", s.human);
-        }
-        cJSON_AddBoolToObject(pong, "serving", st.pong.serving);
-        static const char* speeds[] = {"slow", "normal", "fast"};
-        static const char* paddles[] = {"short", "normal", "long"};
-        static const char* cpus[] = {"easy", "normal", "hard"};
-        cJSON* options = cJSON_AddObjectToObject(pong, "options");
-        cJSON_AddStringToObject(options, "speed", speeds[st.pong.speed]);
-        cJSON_AddStringToObject(options, "paddle", paddles[st.pong.paddle]);
-        cJSON_AddNumberToObject(options, "score", st.pong.score);
-        cJSON_AddStringToObject(options, "cpu", cpus[st.pong.cpu]);
-        cJSON_AddBoolToObject(options, "paused", st.pong.paused);
-    } else {
-        cJSON_AddNullToObject(json, "pong");
-    }
-
-    if (st.mode == ModeId::Clock) {
-        cJSON* clock = cJSON_AddObjectToObject(json, "clock");
-        cJSON_AddBoolToObject(clock, "hours12", st.clock.hours12);
-        cJSON_AddNumberToObject(clock, "delay", st.clock.delay);
-        cJSON_AddStringToObject(clock, "direction", st.clock.direction ? "down" : "up");
-        cJSON_AddBoolToObject(clock, "synced", st.clock.synced);
-    } else {
-        cJSON_AddNullToObject(json, "clock");
+    // the modes that report how they are doing add their part: the running
+    // one its status, the others null
+    for (int i = 0; i < kModeCount; i++) {
+        ModeId id = modes::ordered()[i];
+        const Mode* mode = engine.mode(id);
+        if (!mode || !mode->hasStatus()) continue;
+        if (id == st.mode) mode->statusJson(json, st.detail, st.detailLen);
+        else cJSON_AddNullToObject(json, modes::name(id));
     }
 
     addNodes(json);
@@ -390,8 +336,8 @@ esp_err_t postModeHandler(httpd_req_t* req) {
         return ESP_OK;
     }
     cJSON* mode = cJSON_GetObjectItemCaseSensitive(json, "mode");
-    ModeId id;
-    if (!cJSON_IsString(mode) || !parseMode(mode->valuestring, id)) {
+    ModeId id = cJSON_IsString(mode) ? modes::find(mode->valuestring) : kNoMode;
+    if (id == kNoMode) {
         cJSON_Delete(json);
         sendError(req, "unknown mode");
         return ESP_OK;
@@ -402,7 +348,7 @@ esp_err_t postModeHandler(httpd_req_t* req) {
         return ESP_OK;
     }
     cJSON* reply = cJSON_CreateObject();
-    cJSON_AddStringToObject(reply, "mode", modeName(id));
+    cJSON_AddStringToObject(reply, "mode", modes::name(id));
     sendJson(req, reply);
     return ESP_OK;
 }
@@ -465,36 +411,6 @@ esp_err_t putCanvasFrameHandler(httpd_req_t* req) {
     }
     httpd_resp_sendstr(req, "{\"ok\":true}");
     return ESP_OK;
-}
-
-esp_err_t getScheduleHandler(httpd_req_t* req) {
-    schedule::requestRefresh();
-    cJSON* json = cJSON_CreateObject();
-    const char* state = schedule::state() == schedule::State::Ok ? "ok"
-                        : schedule::state() == schedule::State::Busy ? "busy"
-                        : schedule::state() == schedule::State::Error ? "error" : "idle";
-    cJSON_AddStringToObject(json, "state", state);
-    cJSON_AddStringToObject(json, "error", schedule::error());
-    cJSON_AddNumberToObject(json, "fetched_at", (double) schedule::fetchedAt());
-    cJSON* events = cJSON_AddArrayToObject(json, "events");
-    schedule::Talk talks[24];
-    size_t n = schedule::copyTalks(talks, 24);
-    for (size_t i = 0; i < n; i++) {
-        cJSON* talk = cJSON_CreateObject();
-        cJSON_AddStringToObject(talk, "name", talks[i].name);
-        cJSON_AddStringToObject(talk, "room", talks[i].room);
-        cJSON_AddStringToObject(talk, "start", talks[i].start);
-        cJSON_AddStringToObject(talk, "end", talks[i].end);
-        cJSON_AddBoolToObject(talk, "now", talks[i].now);
-        cJSON_AddItemToArray(events, talk);
-    }
-    sendJson(req, json);
-    return ESP_OK;
-}
-
-esp_err_t refreshScheduleHandler(httpd_req_t* req) {
-    schedule::requestRefresh(true);
-    return getScheduleHandler(req);
 }
 
 esp_err_t networksHandler(httpd_req_t* req) {
@@ -566,171 +482,11 @@ void wsHandleMessage(int fd, const char* text) {
         }
     } else if (!strcmp(t, "mode")) {
         cJSON* mode = cJSON_GetObjectItemCaseSensitive(json, "mode");
-        ModeId id;
-        if (cJSON_IsString(mode) && parseMode(mode->valuestring, id)) {
-            if (id == ModeId::Ticker && engine.getMode() != ModeId::Ticker) settings.setTickerText("");
-            engine.setMode(id);
-        }
-    } else if (!strcmp(t, "text")) {
-        cJSON* textItem = cJSON_GetObjectItemCaseSensitive(json, "text");
-        if (cJSON_IsString(textItem)) {
-            // the mode event goes first so the ticker mode receives the text
-            engine.setMode(ModeId::Ticker);
-            engine.setText(textItem->valuestring);
-        }
-    } else if (!strcmp(t, "draw")) {
-        cJSON* points = cJSON_GetObjectItemCaseSensitive(json, "pts");
-        if (cJSON_IsArray(points)) {
-            // points are [x, y, v] triples
-            for (cJSON* point = points->child; point; point = point->next) {
-                cJSON* x = point->child;
-                cJSON* y = x ? x->next : nullptr;
-                cJSON* v = y ? y->next : nullptr;
-                if (cJSON_IsNumber(x) && cJSON_IsNumber(y) && cJSON_IsNumber(v)) {
-                    engine.setPixel(x->valueint, y->valueint, v->valueint != 0);
-                }
-            }
-        }
-    } else if (!strcmp(t, "canvas")) {
-        cJSON* action = cJSON_GetObjectItemCaseSensitive(json, "action");
-        Event e{};
-        if (cJSON_IsString(action)) {
-            std::string a = shell::lower(action->valuestring);
-            e.a = a == "clear" ? Event::CanvasClear : a == "fill" ? Event::CanvasFill
-                  : a == "invert" ? Event::CanvasInvert : a == "random" ? Event::CanvasRandom : -1;
-            if (e.a >= 0) {
-                e.type = Event::CanvasAction;
-                engine.post(e);
-            }
-        }
-    } else if (!strcmp(t, "life")) {
-        cJSON* action = cJSON_GetObjectItemCaseSensitive(json, "action");
-        cJSON* rule = cJSON_GetObjectItemCaseSensitive(json, "rule");
-        cJSON* speed = cJSON_GetObjectItemCaseSensitive(json, "speed");
-        cJSON* wrap = cJSON_GetObjectItemCaseSensitive(json, "wrap");
-        cJSON* tap = cJSON_GetObjectItemCaseSensitive(json, "tap");
-        if (cJSON_IsString(action)) {
-            std::string a = shell::lower(action->valuestring);
-            Event e{};
-            e.type = Event::LifeAction;
-            e.a = a == "pause" ? Event::LifePause : a == "play" ? Event::LifePlay
-                   : a == "clear" ? Event::LifeClear : Event::LifeRandom;
-            engine.post(e);
-        } else if (cJSON_IsString(rule)) {
-            static const char* rules[] = {"conway", "highlife", "daynight", "seeds", "maze"};
-            Event e{};
-            e.type = Event::LifeRule;
-            for (int i = 0; i < 5; i++) {
-                if (!strcasecmp(rule->valuestring, rules[i])) e.a = i;
-            }
-            engine.post(e);
-        } else if (cJSON_IsNumber(speed)) {
-            Event e{};
-            e.type = Event::LifeSpeed;
-            e.a = speed->valueint;
-            e.a = std::min(30, std::max(1, e.a));
-            engine.post(e);
-        } else if (cJSON_IsBool(wrap)) {
-            Event e{}; e.type = Event::LifeWrap; e.a = cJSON_IsTrue(wrap) ? 1 : 0; engine.post(e);
-        } else if (cJSON_IsArray(tap)) {
-            cJSON* x = tap->child;
-            cJSON* y = x ? x->next : nullptr;
-            if (cJSON_IsNumber(x) && cJSON_IsNumber(y)) {
-                Event e{};
-                e.type = Event::LifeTap;
-                e.a = x->valueint;
-                e.b = y->valueint;
-                engine.post(e);
-            }
-        }
-    } else if (!strcmp(t, "pong")) {
-        cJSON* join = cJSON_GetObjectItemCaseSensitive(json, "join");
-        cJSON* dir = cJSON_GetObjectItemCaseSensitive(json, "dir");
-        cJSON* leave = cJSON_GetObjectItemCaseSensitive(json, "leave");
-        cJSON* action = cJSON_GetObjectItemCaseSensitive(json, "action");
-        if (cJSON_IsString(join)) {
-            Event e{};
-            e.type = Event::PongJoin;
-            e.a = !strcmp(join->valuestring, "right") ? 1 : 0;
-            e.session = session;
-            engine.post(e);
-            engine.setMode(ModeId::Pong);
-        } else if (cJSON_IsObject(dir)) {
-            cJSON* side = cJSON_GetObjectItemCaseSensitive(dir, "side");
-            cJSON* d = cJSON_GetObjectItemCaseSensitive(dir, "dir");
-            if (cJSON_IsString(side) && cJSON_IsNumber(d)) {
-                Event e{};
-                e.type = Event::PongDir;
-                e.a = !strcmp(side->valuestring, "right") ? 1 : 0;
-                e.b = std::min(1, std::max(-1, d->valueint));
-                e.session = session;
-                engine.post(e);
-            }
-        } else if (cJSON_IsString(leave)) {
-            Event e{};
-            e.type = Event::PongLeave;
-            e.a = !strcmp(leave->valuestring, "right") ? 1 : 0;
-            e.session = session;
-            engine.post(e);
-        } else if (cJSON_IsString(action) && !strcmp(action->valuestring, "reset")) {
-            Event e{};
-            e.type = Event::PongReset;
-            engine.post(e);
-        } else if (cJSON_IsString(action) && (!strcmp(action->valuestring, "pause") || !strcmp(action->valuestring, "resume"))) {
-            Event e{};
-            e.type = Event::PongOption;
-            e.a = !strcmp(action->valuestring, "pause") ? Event::PongPause : Event::PongResume;
-            engine.post(e);
-        } else if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(json, "options"))) {
-            static const char* names[3][3] = {{"slow", "normal", "fast"}, {"short", "normal", "long"}, {"easy", "normal", "hard"}};
-            const char* keys[] = {"speed", "paddle", "cpu"};
-            cJSON* options = cJSON_GetObjectItemCaseSensitive(json, "options");
-            for (int option = 0; option < 3; option++) {
-                cJSON* value = cJSON_GetObjectItemCaseSensitive(options, keys[option]);
-                if (!cJSON_IsString(value)) continue;
-                for (int v = 0; v < 3; v++) {
-                    if (!strcasecmp(value->valuestring, names[option][v])) {
-                        Event e{};
-                        e.type = Event::PongOption;
-                        e.a = option;
-                        e.b = v;
-                        engine.post(e);
-                    }
-                }
-            }
-            cJSON* score = cJSON_GetObjectItemCaseSensitive(options, "score");
-            if (cJSON_IsNumber(score)) {
-                Event e{};
-                e.type = Event::PongOption;
-                e.a = Event::PongScore;
-                e.b = std::min(99, std::max(0, score->valueint));
-                engine.post(e);
-            }
-        }
-    } else if (!strcmp(t, "clock")) {
-        cJSON* options = cJSON_GetObjectItemCaseSensitive(json, "options");
-        if (cJSON_IsObject(options)) {
-            cJSON* hours12 = cJSON_GetObjectItemCaseSensitive(options, "hours12");
-            cJSON* delay = cJSON_GetObjectItemCaseSensitive(options, "delay");
-            cJSON* direction = cJSON_GetObjectItemCaseSensitive(options, "direction");
-            Event e{};
-            e.type = Event::ClockOption;
-            if (cJSON_IsBool(hours12)) {
-                e.a = Event::ClockHours12;
-                e.b = cJSON_IsTrue(hours12) ? 1 : 0;
-                engine.post(e);
-            }
-            if (cJSON_IsNumber(delay)) {
-                e.a = Event::ClockDelay;
-                e.b = std::min(250, std::max(10, delay->valueint));
-                engine.post(e);
-            }
-            if (cJSON_IsString(direction)) {
-                e.a = Event::ClockDirection;
-                e.b = !strcasecmp(direction->valuestring, "down") ? 1 : 0;
-                engine.post(e);
-            }
-        }
+        ModeId id = cJSON_IsString(mode) ? modes::find(mode->valuestring) : kNoMode;
+        if (id != kNoMode) engine.setMode(id);
+    } else if (const Mode* mode = engine.modeForWebsocket(t)) {
+        // the rest of the display messages belong to the modes
+        mode->websocket(json, session);
     } else if (!strcmp(t, "led")) {
         cJSON* r = cJSON_GetObjectItemCaseSensitive(json, "r");
         cJSON* g = cJSON_GetObjectItemCaseSensitive(json, "g");
@@ -765,6 +521,7 @@ esp_err_t wsHandler(httpd_req_t* req) {
         cJSON_AddNumberToObject(hello, "panels_per_node", layout::panelsPerBoard());
         cJSON_AddNumberToObject(hello, "panel_w", layout::kModuleWidth);
         cJSON_AddStringToObject(hello, "version", FD_VERSION);
+        addModes(hello);
         char* text = cJSON_PrintUnformatted(hello);
         httpd_ws_frame_t packet = {};
         packet.type = HTTPD_WS_TYPE_TEXT;
@@ -879,22 +636,32 @@ void closeHook(httpd_handle_t, int fd) {
     if (fd >= 0 && fd <= kMaxFd && wsClient[fd]) {
         wsClient[fd] = false;
         clientCount--;
-        // the session is gone: free its paddles
+        // the session is gone: the modes let go of whatever was bound to it
         Session session;
         session.id = 1000 + fd;
         session.transport = Transport::Web;
-        for (int side = 0; side < 2; side++) {
-            Event e{};
-            e.type = Event::PongLeave;
-            e.a = side;
-            e.session = session;
-            engine.post(e);
-        }
+        engine.endSession(session);
         ESP_LOGI(TAG, "websocket closed (fd %d)", fd);
     }
 }
 
 }  // namespace
+
+void sendJson(httpd_req_t* req, cJSON* json, int status) {
+    char* text = cJSON_PrintUnformatted(json);
+    cJSON_Delete(json);
+    httpd_resp_set_status(req, status == 200 ? "200 OK" : "400 Bad Request");
+    httpd_resp_set_type(req, HTTPD_TYPE_JSON);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_sendstr(req, text);
+    cJSON_free(text);
+}
+
+void sendError(httpd_req_t* req, const char* message) {
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddStringToObject(json, "error", message);
+    sendJson(req, json, 400);
+}
 
 void start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -924,8 +691,6 @@ void start() {
         {"/api/cmd", HTTP_POST, postCmdHandler, nullptr, false, false, nullptr},
         {"/api/frame", HTTP_GET, getFrameHandler, nullptr, false, false, nullptr},
         {"/api/canvas/frame", HTTP_PUT, putCanvasFrameHandler, nullptr, false, false, nullptr},
-        {"/api/schedule", HTTP_GET, getScheduleHandler, nullptr, false, false, nullptr},
-        {"/api/schedule/refresh", HTTP_POST, refreshScheduleHandler, nullptr, false, false, nullptr},
         {"/api/networks", HTTP_GET, networksHandler, nullptr, false, false, nullptr},
         {"/api/wifi", HTTP_POST, postWifiHandler, nullptr, false, false, nullptr},
         {"/ws", HTTP_GET, wsHandler, nullptr, true, true, nullptr},
@@ -941,6 +706,10 @@ void start() {
     // entries are {uri, method, handler, ctx, is_websocket, handle_ws_control_frames, subprotocol}
     for (const httpd_uri_t& uri : uris) {
         ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+    }
+    // modes may bring their own endpoints, like the schedule's talk list
+    for (int i = 0; i < kModeCount; i++) {
+        if (const Mode* mode = engine.mode(modes::ordered()[i])) mode->registerRest(server);
     }
 
     // live state for all websocket clients, five times a second

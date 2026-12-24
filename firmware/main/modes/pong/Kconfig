@@ -1,0 +1,5 @@
+config FLIPDOT_MODE_PONG
+    bool "pong: two paddles and a ball"
+    default y
+    help
+        Pong against a friend or the CPU, on the whole display.

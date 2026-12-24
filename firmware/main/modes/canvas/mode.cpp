@@ -1,7 +1,8 @@
 #include <esp_random.h>
 
-#include "../layout.h"
-#include "engine.h"
+#include "../../engine/engine.h"
+#include "../../engine/mode.h"
+#include "../../layout.h"
 
 namespace fd {
 namespace {
@@ -11,6 +12,8 @@ namespace {
 class CanvasMode : public Mode {
 public:
     explicit CanvasMode(int width) : canvas_(width, storage_), cursorX_(width / 2) {}
+
+    bool yields() const override { return true; }
 
     int tick(int64_t now, Frame& out) override {
         out.copyFrom(canvas_);
@@ -97,6 +100,98 @@ public:
         }
     }
 
+    // ---- commands: draw, pen, move, cursor ----
+
+    const char* const* textCommands() const override {
+        static const char* const words[] = {"draw", "pen", "move", "cursor", nullptr};
+        return words;
+    }
+
+    const char* const* websocketTypes() const override {
+        static const char* const types[] = {"draw", "canvas", nullptr};
+        return types;
+    }
+
+    const char* help() const override {
+        return "draw <x> <y> <0|1>   draw clear|fill|invert|random\n"
+               "pen up|down   move <dx> <dy>   cursor <x> <y>";
+    }
+
+    std::string command(const std::vector<std::string>& args, const Session& from) const override {
+        // the first word is the command; the engine switches to the canvas
+        // itself when a drawing event arrives from another mode
+        const std::string& cmd = args[0];
+        Event e{};
+        e.session = from;
+        int x;
+        if (cmd == "draw") {
+            if (args.size() == 4 && parseInt(args[1], x)) {
+                int y, v;
+                if (!parseInt(args[2], y) || !parseInt(args[3], v)) return "ERR: draw <x> <y> <0|1>\n";
+                return engine.setPixel(x, y, v != 0) ? "ok\n" : "ERR: busy\n";
+            }
+            if (args.size() == 2) {
+                std::string action = lower(args[1]);
+                e.a = action == "clear" ? Event::CanvasClear : action == "fill" ? Event::CanvasFill
+                        : action == "invert" ? Event::CanvasInvert : action == "random" ? Event::CanvasRandom : -1;
+                if (e.a < 0) return "ERR: draw clear|fill|invert|random\n";
+                e.type = Event::CanvasAction;
+                return engine.post(e) ? "ok\n" : "ERR: busy\n";
+            }
+            return "ERR: draw <x> <y> <0|1> | draw clear|fill|invert|random\n";
+        }
+        if (cmd == "pen") {
+            if (args.size() != 2) return "ERR: pen up|down\n";
+            e.type = Event::Pen;
+            e.a = lower(args[1]) == "down" ? 1 : 0;
+            return engine.post(e) ? "ok\n" : "ERR: busy\n";
+        }
+        if (cmd == "move") {
+            int dy;
+            if (!argNo(args, 1, x) || !argNo(args, 2, dy)) return "ERR: move <dx> <dy>\n";
+            e.type = Event::Move;
+            e.a = x;
+            e.b = dy;
+            return engine.post(e) ? "ok\n" : "ERR: busy\n";
+        }
+        // cursor
+        int y;
+        if (!argNo(args, 1, x) || !argNo(args, 2, y)) return "ERR: cursor <x> <y>\n";
+        e.type = Event::CursorTo;
+        e.a = x;
+        e.b = y;
+        return engine.post(e) ? "ok\n" : "ERR: busy\n";
+    }
+
+    void websocket(cJSON* json, const Session& from) const override {
+        (void) from;
+        cJSON* type = cJSON_GetObjectItemCaseSensitive(json, "t");
+        if (!cJSON_IsString(type)) return;
+        if (!strcmp(type->valuestring, "draw")) {
+            cJSON* points = cJSON_GetObjectItemCaseSensitive(json, "pts");
+            if (!cJSON_IsArray(points)) return;
+            // points are [x, y, v] triples
+            for (cJSON* point = points->child; point; point = point->next) {
+                cJSON* x = point->child;
+                cJSON* y = x ? x->next : nullptr;
+                cJSON* v = y ? y->next : nullptr;
+                if (cJSON_IsNumber(x) && cJSON_IsNumber(y) && cJSON_IsNumber(v)) {
+                    engine.setPixel(x->valueint, y->valueint, v->valueint != 0);
+                }
+            }
+        } else if (!strcmp(type->valuestring, "canvas")) {
+            cJSON* action = cJSON_GetObjectItemCaseSensitive(json, "action");
+            if (!cJSON_IsString(action)) return;
+            std::string a = lower(action->valuestring);
+            Event e{};
+            e.a = a == "clear" ? Event::CanvasClear : a == "fill" ? Event::CanvasFill
+                    : a == "invert" ? Event::CanvasInvert : a == "random" ? Event::CanvasRandom : -1;
+            if (e.a < 0) return;
+            e.type = Event::CanvasAction;
+            engine.post(e);
+        }
+    }
+
 private:
     static constexpr int64_t kCursorBlinkUs = 500000;
     static constexpr int64_t kCursorTimeout = 10000000;
@@ -116,8 +211,6 @@ private:
 
 }  // namespace
 
-Mode* createCanvasMode(int width) {
-    return new CanvasMode(width);
-}
+REGISTER_MODE(CanvasMode, canvas, 20, "draw")
 
 }  // namespace fd

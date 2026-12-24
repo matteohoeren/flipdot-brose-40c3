@@ -1,11 +1,17 @@
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+
+#include <esp_http_server.h>
+#include <esp_log.h>
 #include <esp_timer.h>
 
-#include "engine.h"
-#include "../data/schedule.h"
-#include "../gfx/text.h"
-#include "../layout.h"
+#include "../../engine/engine.h"
+#include "../../engine/mode.h"
+#include "../../gfx/text.h"
+#include "../../layout.h"
+#include "../../net/http_server.h"
+#include "schedule.h"
 
 namespace fd {
 
@@ -43,9 +49,12 @@ const Entry kLoading = {"FAHRPLAN", "Loading ..."};
 class ScheduleMode : public Mode {
 public:
     explicit ScheduleMode(int width)
-        : width_(width), twoLines_(width >= 2 * layout::kModuleWidth) {}
+        : width_(width), twoLines_(width >= 2 * layout::kModuleWidth) {
+        schedule::begin();
+    }
 
-    void enter(int64_t now) override {
+    void enter(int64_t now, ModeId previous) override {
+        (void) previous;
         lastFetched_ = -1;
         index_ = 0;
         start_ = now + kLead;
@@ -85,7 +94,107 @@ public:
         return (int) wait;
     }
 
+    // ---- interfaces: fahrplan ... and /api/schedule ----
+
+    const char* const* textCommands() const override {
+        static const char* const words[] = {"fahrplan", "schedule", nullptr};
+        return words;
+    }
+
+    const char* help() const override {
+        return "fahrplan [refresh|url <url>|token <token>|lookahead <min>]";
+    }
+
+    std::string command(const std::vector<std::string>& args, const Session& from) const override {
+        (void) from;
+        if (args.size() == 1) return statusText();
+        std::string action = lower(args[1]);
+        Settings s = settings.get();
+        int value;
+        if (action == "refresh") {
+            schedule::requestRefresh();
+            return "loading ...\n";
+        } else if (action == "url") {
+            if (args.size() < 3) return "ERR: fahrplan url <url>\n";
+            strlcpy(s.schedule_url, join(args, 2).c_str(), sizeof(s.schedule_url));
+        } else if (action == "token") {
+            if (args.size() < 3) return "ERR: fahrplan token <token>\n";
+            strlcpy(s.schedule_token, args[2].c_str(), sizeof(s.schedule_token));
+        } else if (action == "lookahead") {
+            if (!argNo(args, 2, value) || value < 5 || value > 240) return "ERR: fahrplan lookahead <5-240 minutes>\n";
+            s.schedule_lookahead = (uint8_t) value;
+        } else {
+            return "ERR: fahrplan refresh|url|token|lookahead\n";
+        }
+        settings.set(s);
+        return "saved\n";
+    }
+
+    // The talk list for the web UI.  GET asks for a refresh unless the data
+    // is fresh, POST insists on one.
+    void registerRest(void* handle) const override {
+        // entries are {uri, method, handler, ctx, is_websocket, handle_ws_control_frames, subprotocol}
+        const httpd_uri_t uris[] = {
+            {"/api/schedule", HTTP_GET, restSchedule, (void*) this, false, false, nullptr},
+            {"/api/schedule/refresh", HTTP_POST, restRefresh, (void*) this, false, false, nullptr},
+        };
+        for (const httpd_uri_t& uri : uris) {
+            esp_err_t err = httpd_register_uri_handler((httpd_handle_t) handle, &uri);
+            if (err != ESP_OK) ESP_LOGW("fahrplan", "cannot register %s: %s", uri.uri, esp_err_to_name(err));
+        }
+    }
+
 private:
+    static esp_err_t restSchedule(httpd_req_t* req) {
+        schedule::requestRefresh();
+        cJSON* json = cJSON_CreateObject();
+        const char* state = schedule::state() == schedule::State::Ok ? "ok"
+                          : schedule::state() == schedule::State::Busy ? "busy"
+                          : schedule::state() == schedule::State::Error ? "error" : "idle";
+        cJSON_AddStringToObject(json, "state", state);
+        cJSON_AddStringToObject(json, "error", schedule::error());
+        cJSON_AddNumberToObject(json, "fetched_at", (double) schedule::fetchedAt());
+        cJSON* events = cJSON_AddArrayToObject(json, "events");
+        schedule::Talk talks[24];
+        size_t n = schedule::copyTalks(talks, 24);
+        for (size_t i = 0; i < n; i++) {
+            cJSON* talk = cJSON_CreateObject();
+            cJSON_AddStringToObject(talk, "name", talks[i].name);
+            cJSON_AddStringToObject(talk, "room", talks[i].room);
+            cJSON_AddStringToObject(talk, "start", talks[i].start);
+            cJSON_AddStringToObject(talk, "end", talks[i].end);
+            cJSON_AddBoolToObject(talk, "now", talks[i].now);
+            cJSON_AddItemToArray(events, talk);
+        }
+        http::sendJson(req, json);
+        return ESP_OK;
+    }
+
+    static esp_err_t restRefresh(httpd_req_t* req) {
+        schedule::requestRefresh(true);
+        return restSchedule(req);
+    }
+
+    // `fahrplan` without arguments: the fetch state and the next talks
+    static std::string statusText() {
+        schedule::State state = schedule::state();
+        switch (state) {
+            case schedule::State::Idle: return "fahrplan: idle, 'fahrplan refresh' to load\n";
+            case schedule::State::Busy: return "fahrplan: loading ...\n";
+            case schedule::State::Error: return std::string("fahrplan: ") + schedule::error() + "\n";
+            case schedule::State::Ok: break;
+        }
+        schedule::Talk talks[8];
+        size_t n = schedule::copyTalks(talks, 8);
+        std::string result = "fahrplan: fetched " + std::to_string((long long) (time(nullptr) - schedule::fetchedAt())) +
+                             " s ago, next " + std::to_string(n) + " talks\n";
+        for (size_t i = 0; i < n; i++) {
+            result += std::string(talks[i].now ? "NOW  " : "NEXT ") + (talks[i].start + 11) + " " + talks[i].room +
+                      ": " + talks[i].name + "\n";
+        }
+        return result;
+    }
+
     // Draws the current entry at `elapsed` since its start, returns whether
     // anything on the display is still moving.
     bool draw(Frame& out, const Entry& entry, int64_t elapsed) {
@@ -219,8 +328,6 @@ private:
 
 }  // namespace
 
-Mode* createScheduleMode(int width) {
-    return new ScheduleMode(width);
-}
+REGISTER_MODE(ScheduleMode, schedule, 50, "fahrplan")
 
 }  // namespace fd

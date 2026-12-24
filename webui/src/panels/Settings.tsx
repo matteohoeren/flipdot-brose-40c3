@@ -7,7 +7,7 @@ import { api } from '../api';
 import { IconClose } from '../icons';
 import { store, toast } from '../store';
 import { useStore } from '../useStore';
-import { LED_TYPES, MODES, MODE_LABEL } from '../types';
+import { LED_TYPES, modeLabel } from '../types';
 import type { Mode, Network, Settings } from '../types';
 import { DisplaySetup } from './DisplaySetup';
 import { InlineStatus } from './Schedule';
@@ -113,6 +113,9 @@ function SettingsForm() {
   const [msg, setMsg] = useState<{ ok: string; err: string }>({ ok: '', err: '' });
   const online = useStore((st) => st.conn !== 'offline');
   const led = useStore((st) => st.status?.led ?? null);
+  // only the modes of this firmware can be the default one
+  const modes = useStore((st) => st.modes);
+  const defaultMode = modes.includes(s.default_mode) ? s.default_mode : modes[0];
 
   const load = async () => {
     try {
@@ -144,7 +147,7 @@ function SettingsForm() {
     setMsg({ ok: '', err: '' });
     try {
       // Never send an untouched token field: "" clears it on the device.
-      const body: Settings = { ...s, schedule: { ...s.schedule } };
+      const body: Settings = { ...s, default_mode: defaultMode, schedule: { ...s.schedule } };
       if (!tokenTouched) delete (body.schedule as Partial<Settings['schedule']>).token;
       const saved = await api.saveSettings(body);
       // the device tells us whether a reboot is needed to apply the hardware setup
@@ -250,6 +253,7 @@ function SettingsForm() {
           <p class="hint">The device gets the time over the network (SNTP); the zone decides what the clock and the Fahrplan show.</p>
         </Section>
 
+        {modes.includes('schedule') && (
         <Section title="Fahrplan source">
           <label class="field">
             <span>Schedule URL</span>
@@ -277,6 +281,7 @@ function SettingsForm() {
           </div>
           <p class="hint">Enter a token and save to set it; clear the field and save to remove it. An untouched field is left as is.</p>
         </Section>
+        )}
 
         <Section title="Device">
           <div class="grid2">
@@ -286,10 +291,10 @@ function SettingsForm() {
             </label>
             <label class="field">
               <span>Default mode</span>
-              <select class="input" value={s.default_mode} onChange={(e) => set({ default_mode: (e.target as HTMLSelectElement).value as Mode })}>
-                {MODES.map((m) => (
+              <select class="input" value={defaultMode} onChange={(e) => set({ default_mode: (e.target as HTMLSelectElement).value as Mode })}>
+                {modes.map((m) => (
                   <option key={m} value={m}>
-                    {MODE_LABEL[m]}
+                    {modeLabel(m)}
                   </option>
                 ))}
               </select>

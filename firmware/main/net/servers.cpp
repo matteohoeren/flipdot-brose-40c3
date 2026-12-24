@@ -8,6 +8,7 @@
 #include <lwip/sockets.h>
 
 #include "../chain/chain.h"
+#include "../engine/engine.h"
 #include "../libs/nvs.h"
 #include "../settings.h"
 #include "shell.h"
@@ -76,17 +77,11 @@ bool handleLine(TelnetSession& session, const std::string& line) {
 
 void closeSession(TelnetSession& session) {
     if (session.fd < 0) return;
-    // the session is gone: free its paddles
+    // the session is gone: the modes let go of whatever was bound to it
     Session who;
     who.id = session.id;
     who.transport = Transport::Telnet;
-    for (int side = 0; side < 2; side++) {
-        Event e{};
-        e.type = Event::PongLeave;
-        e.a = side;
-        e.session = who;
-        engine.post(e);
-    }
+    engine.endSession(who);
     close(session.fd);
     session.fd = -1;
     ESP_LOGI(TAG, "telnet session closed");

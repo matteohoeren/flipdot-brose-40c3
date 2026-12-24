@@ -1,0 +1,6 @@
+config FLIPDOT_MODE_LIFE
+    bool "life: Game of Life"
+    default y
+    help
+        Conway's Game of Life on the whole display, with five rules to
+        pick from. The factory default mode.

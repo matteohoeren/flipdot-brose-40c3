@@ -1,8 +1,23 @@
 // Shapes from docs/PROTOCOL.md
 
-export type Mode = 'ticker' | 'canvas' | 'life' | 'pong' | 'schedule' | 'clock';
-export const MODES: Mode[] = ['ticker', 'canvas', 'life', 'pong', 'schedule', 'clock'];
-export const MODE_LABEL: Record<Mode, string> = { ticker: 'Ticker', canvas: 'Canvas', life: 'Life', pong: 'Pong', schedule: 'Fahrplan', clock: 'Clock' };
+/** Modes this UI knows about: it has a label and a panel for each of them. */
+export type KnownMode = 'ticker' | 'canvas' | 'life' | 'pong' | 'schedule' | 'clock';
+/**
+ * Any mode the device reports. The firmware decides which modes it has
+ * (`Hello.modes`); a mode this UI does not know gets its raw name and a
+ * plain panel with the terminal.
+ */
+export type Mode = KnownMode | (string & {});
+export const KNOWN_MODES: KnownMode[] = ['ticker', 'canvas', 'life', 'pong', 'schedule', 'clock'];
+export const MODE_LABEL: Record<KnownMode, string> = { ticker: 'Ticker', canvas: 'Canvas', life: 'Life', pong: 'Pong', schedule: 'Fahrplan', clock: 'Clock' };
+
+export function isKnownMode(m: unknown): m is KnownMode {
+  return (KNOWN_MODES as string[]).includes(m as string);
+}
+
+export function modeLabel(m: string): string {
+  return isKnownMode(m) ? MODE_LABEL[m] : m;
+}
 
 export interface Hello {
   t: 'hello';
@@ -19,6 +34,8 @@ export interface Hello {
   /** dots per module */
   panel_w?: number;
   version: string;
+  /** the modes this firmware was built with; missing means all the known ones */
+  modes?: Mode[];
 }
 
 /** Display setup the firmware is running with (differs from Settings until a reboot). */
@@ -104,6 +121,7 @@ export interface Status {
   clients: number;
   display: DisplayInfo;
   led: { r: number; g: number; b: number; fade: string; count: number; type: string };
+  modes?: Mode[];
 }
 
 export interface Settings {
@@ -169,6 +187,8 @@ export interface UIState {
   /** last frame the server confirmed, used to notice dropped updates */
   serverFrame: Uint8Array | null;
   log: LogLine[];
+  /** the modes of the device, in the order it lists them */
+  modes: Mode[];
   tab: Mode;
   /** which pong paddles this client has joined, "both" = two players on one keyboard */
   joined: 'left' | 'right' | 'both' | null;

@@ -9,146 +9,24 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 
+#include "event.h"
 #include "frame.h"
+#include "mode.h"
 #include "../layout.h"
-#include "../settings.h"
 #include "../util/bitarray.h"
 
 class FlipdotDisplay;
 
 namespace fd {
 
-enum class Transport : uint8_t { Web = 0, Telnet, Legacy, Serial, Udp };
-
-// Who issued an event.  `id` is unique per connection (0 for connectionless
-// transports) so a mode can bind state to it, e.g. a joined pong paddle.
-struct Session {
-    int id = 0;
-    Transport transport = Transport::Web;
-};
-
-// Everything that can be done to the display, from any transport.  Events are
-// queued and executed by the engine task, so modes never need locks.
-struct Event {
-    enum Type : uint8_t {
-        SetMode,
-        SetText,
-        Pixel,          // a = x, b = y, c = 1/0
-        CanvasAction,   // a = CanvasClear/CanvasFill/CanvasInvert/CanvasRandom
-        Pen,            // a = 1 pen down, 0 up
-        Move,           // move cursor by a, b
-        CursorTo,       // a = x, b = y
-        LifeAction,     // a = LifePause/LifePlay/LifeClear/LifeRandom
-        LifeRule,       // a = rule index
-        LifeSpeed,      // a = generations per second
-        LifeWrap,       // a = 0/1
-        LifeTap,        // a = x, b = y
-        PongJoin,       // a = 0 left, 1 right
-        PongDir,        // a = side, b = -1/0/1
-        PongLeave,      // a = side
-        PongOption,     // a = PongOption, b = value
-        PongReset,
-        ClockOption,    // a = ClockOption, b = value
-        LegacyFrame,    // ptr = BitArray*, shown as the canvas (local slice)
-        LegacyScroll,   // ptr = std::vector<uint16_t>*, shifts the canvas
-        ExternalFrame,  // data = 224 bytes from the RS485 bus (slave role)
-    };
-
-    enum CanvasAction { CanvasClear = 0, CanvasFill, CanvasInvert, CanvasRandom };
-    enum LifeAction { LifePause = 0, LifePlay, LifeClear, LifeRandom };
-    // what a PongOption event changes; the value ranges are 0..2 for the
-    // three-way choices, 0..99 for the score to reach (0 = endless)
-    enum PongOption { PongSpeed = 0, PongPaddle, PongScore, PongCpu, PongPause, PongResume };
-    // what a ClockOption event changes: 12/24 hour format, the delay between
-    // two steps of the split-flap animation (milliseconds) and its direction
-    enum ClockOption { ClockHours12 = 0, ClockDelay, ClockDirection };
-
-    Type type;
-    int a = 0;
-    int b = 0;
-    int c = 0;
-    Session session;
-    char* text = nullptr;       // owned, for SetText
-    uint8_t* data = nullptr;    // owned, for ExternalFrame
-    void* ptr = nullptr;        // owned, for LegacyFrame / LegacyScroll
-
-    void destroy();
-};
-
-struct LifeStatus {
-    bool running = true;
-    int rule = 0;
-    int speed = 10;
-    bool wrap = true;
-    int generation = 0;
-    int population = 0;
-};
-
-struct PongSide {
-    int y = 6;
-    int score = 0;
-    int dir = 0;
-    bool human = false;     // a session has joined this side
-    bool cpu = true;        // CPU steers while nobody plays
-};
-
-struct PongStatus {
-    float ballX = 0;
-    float ballY = 0;
-    bool visible = false;
-    PongSide left;
-    PongSide right;
-    bool serving = true;
-    // options, see Engine::PongOption for the meaning of the values
-    int speed = 1;
-    int paddle = 1;
-    int score = 7;
-    int cpu = 1;
-    bool paused = false;
-};
-
-struct ClockStatus {
-    bool hours12 = false;
-    int delay = 40;          // ms between two flap steps
-    int direction = 0;       // 0 = up, 1 = down
-    bool synced = false;     // the board knows the time
-};
-
+// What the engine tells the interfaces about the running display.  `detail`
+// holds the active mode's status as written by Mode::writeStatus().
 struct Status {
-    ModeId mode = ModeId::Ticker;
+    ModeId mode = kNoMode;
     float fps = 0;
-    LifeStatus life;
-    PongStatus pong;
-    ClockStatus clock;
+    uint8_t detail[kStatusBytes] = {};
+    size_t detailLen = 0;
 };
-
-// Base class of all display modes.  Instances live in the engine task only.
-class Mode {
-public:
-    virtual ~Mode() = default;
-    virtual void enter(int64_t now) {}
-    virtual void exit() {}
-    // Repaints `out` completely and returns how long the engine may wait
-    // before the next call (microseconds, 0 = call again at once).
-    virtual int tick(int64_t now, Frame& out) = 0;
-    virtual void handle(const Event& e, int64_t now) {}
-
-    // Status for the interfaces, only meaningful for the matching modes.
-    virtual LifeStatus lifeStatus() const { return LifeStatus(); }
-    virtual PongStatus pongStatus() const { return PongStatus(); }
-    virtual ClockStatus clockStatus() const { return ClockStatus(); }
-    // True while humans are playing, so the idle timer keeps out of the way.
-    virtual bool hasPlayers() const { return false; }
-};
-
-// `width` is the width of the virtual display in pixels.
-Mode* createTickerMode(int width);
-Mode* createCanvasMode(int width);
-Mode* createLifeMode(int width);
-Mode* createPongMode(int width);
-Mode* createScheduleMode(int width);
-Mode* createClockMode(int width);
-
 
 class Engine {
 public:
@@ -164,6 +42,8 @@ public:
     bool setMode(ModeId mode);
     bool setText(const char* text);
     bool setPixel(int x, int y, bool v);
+    // Tells the modes that a connection is gone.
+    bool endSession(const Session& session);
 
     // ---- legacy binary protocol support ----
     bool legacyShowFrame(BitArray* frame);   // takes ownership
@@ -189,6 +69,13 @@ public:
     // "online" without an RS485 chain.
     static bool chainOnline(int addr);
 
+    // ---- the modes, after start() ----
+    const Mode* mode(ModeId id) const;
+    // The mode answering to the first word of a text line, nullptr if none does.
+    const Mode* modeForTextCommand(const char* word) const;
+    // The mode answering to this "t" of a websocket message, nullptr if none does.
+    const Mode* modeForWebsocket(const char* type) const;
+
     // ---- status for the interfaces ----
     ModeId getMode();
     Status getStatus();
@@ -199,9 +86,10 @@ private:
     FlipdotDisplay* display = nullptr;
     QueueHandle_t queue = nullptr;
     SemaphoreHandle_t mutex = nullptr;
-    Mode* modes[kModeCount] = {};
+    Mode* instance[kModeCount + 1] = {};
     Mode* active = nullptr;
-    ModeId activeId = ModeId::Ticker;
+    ModeId activeId = kNoMode;
+    ModeId canvasId = kNoMode;   // always there: drawing from anywhere lands on it
 
     std::function<void(const uint8_t* data, size_t len)> frameSink;
 

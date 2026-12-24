@@ -1,0 +1,9 @@
+menu "Flipdot display modes"
+
+    # One entry per optional mode; the fragments live with the modes, so a
+    # new mode brings its own switch along (folder modes/<name>/Kconfig,
+    # option FLIPDOT_MODE_<NAME>).  The ticker and the canvas have no
+    # fragment: the engine always needs them.
+    rsource "modes/*/Kconfig"
+
+endmenu

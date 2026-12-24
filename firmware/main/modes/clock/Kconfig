@@ -1,0 +1,5 @@
+config FLIPDOT_MODE_CLOCK
+    bool "clock: split-flap clock"
+    default y
+    help
+        A split-flap clock. Needs the time from the network (SNTP).
