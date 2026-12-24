@@ -1,0 +1,7 @@
+config FLIPDOT_MODE_EXAMPLE
+    bool "example: a bouncing dot (template for your own mode)"
+    default n
+    help
+        The template for a mode of your own: a dot bouncing over the
+        display, with one text command, one websocket message and a
+        status. Off by default; copy the folder and rename it.
