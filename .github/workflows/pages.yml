@@ -70,15 +70,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+        # The tag is v<FD_VERSION>, optionally with a suffix such as
+        # v0.0.1-alpha for a pre-release of that version.
         run: |
           version=$(python3 -c "import json; print(json.load(open('firmware/webflash/manifest.json'))['version'])")
-          if [ "v$version" != "$TAG" ]; then
-            echo "tag $TAG does not match FD_VERSION $version in firmware/main/version.h" >&2
-            exit 1
+          case "$TAG" in
+            "v$version" | "v$version-"*) ;;
+            *)
+              echo "tag $TAG does not match FD_VERSION $version in firmware/main/version.h" >&2
+              exit 1
+              ;;
+          esac
+          prerelease=()
+          case "$TAG" in
+            *-alpha | *-beta | *-rc | *-pre*) prerelease=(--prerelease --latest=false) ;;
+          esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" firmware/webflash/* --clobber
+          else
+            gh release create "$TAG" firmware/webflash/* --title "$TAG" \
+              --generate-notes "${prerelease[@]}"
           fi
-          gh release view "$TAG" >/dev/null 2>&1 &&
-            gh release upload "$TAG" firmware/webflash/* --clobber ||
-            gh release create "$TAG" firmware/webflash/* --title "$TAG" --generate-notes
 
   build:
     needs: firmware
