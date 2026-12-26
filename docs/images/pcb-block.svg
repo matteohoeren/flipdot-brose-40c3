@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 500" role="img" aria-labelledby="title desc">
+  <title id="title">Blockschaltbild der flipdot-brose-Platine</title>
+  <desc id="desc">Der ESP32 gibt Bilder über Schieberegister und Darlington-Treiber an ein Brose-Modul. Die Versorgung erzeugt getrennt 24 Volt, eine strombegrenzte Spulenspannung und die Logikspannungen.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#58645a"/>
+    </marker>
+    <style>
+      .box { fill:#f4f7f2; stroke:#657568; stroke-width:2; rx:10; }
+      .dark { fill:#dfeEd5; stroke:#5f765f; }
+      .label { font:600 19px system-ui,sans-serif; fill:#172015; text-anchor:middle; }
+      .small { font:15px system-ui,sans-serif; fill:#465247; text-anchor:middle; }
+      .section { font:600 15px system-ui,sans-serif; fill:#58704f; letter-spacing:.08em; }
+      .wire { stroke:#58645a; stroke-width:2.4; fill:none; marker-end:url(#arrow); }
+      .power { stroke:#73846c; stroke-width:2; fill:none; marker-end:url(#arrow); stroke-dasharray:7 5; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="500" fill="#ffffff"/>
+  <text x="35" y="35" class="section">BILDDATEN</text>
+
+  <rect class="box" x="35" y="65" width="150" height="90"/>
+  <text class="label" x="110" y="105">Netz / USB</text>
+  <text class="small" x="110" y="132">Bild, Befehle</text>
+
+  <rect class="box dark" x="220" y="65" width="150" height="90"/>
+  <text class="label" x="295" y="102">ESP32</text>
+  <text class="small" x="295" y="128">Frame, Modus</text>
+
+  <rect class="box" x="405" y="65" width="160" height="90"/>
+  <text class="label" x="485" y="98">74HC595</text>
+  <text class="small" x="485" y="124">Schieberegister</text>
+  <text class="small" x="485" y="145">Modul + Adresse</text>
+
+  <rect class="box" x="600" y="65" width="185" height="90"/>
+  <text class="label" x="692" y="98">Darlington-Treiber</text>
+  <text class="small" x="692" y="124">TBD62083 / TBD62783</text>
+  <text class="small" x="692" y="145">Zeilen und Richtung</text>
+
+  <rect class="box" x="820" y="65" width="105" height="90"/>
+  <text class="label" x="872" y="102">J1</text>
+  <text class="small" x="872" y="128">60-polig</text>
+
+  <rect class="box dark" x="960" y="65" width="125" height="90"/>
+  <text class="label" x="1022" y="102">Brose</text>
+  <text class="small" x="1022" y="128">Flipdot-Modul</text>
+
+  <path class="wire" d="M185 110 H218"/>
+  <path class="wire" d="M370 110 H403"/>
+  <path class="wire" d="M565 110 H598"/>
+  <path class="wire" d="M785 110 H818"/>
+  <path class="wire" d="M925 110 H958"/>
+
+  <text x="35" y="220" class="section">VERSORGUNG</text>
+
+  <rect class="box" x="35" y="245" width="150" height="90"/>
+  <text class="label" x="110" y="280">J5</text>
+  <text class="small" x="110" y="307">24 V und 5 V</text>
+
+  <rect class="box" x="220" y="245" width="185" height="90"/>
+  <text class="label" x="312" y="278">Schutz</text>
+  <text class="small" x="312" y="303">Sicherung, Diode, TVS</text>
+
+  <rect class="box dark" x="440" y="245" width="205" height="90"/>
+  <text class="label" x="542" y="278">24-V-Schiene</text>
+  <text class="small" x="542" y="303">Logik-Pullups</text>
+
+  <rect class="box dark" x="680" y="245" width="210" height="90"/>
+  <text class="label" x="785" y="278">LM317 + 3,9 Ω</text>
+  <text class="small" x="785" y="303">VS, etwa 320 mA</text>
+
+  <path class="power" d="M185 290 H218"/>
+  <path class="power" d="M405 290 H438"/>
+  <path class="power" d="M645 290 H678"/>
+  <path class="power" d="M785 245 V200 H692 V157"/>
+
+  <rect class="box" x="925" y="245" width="160" height="90"/>
+  <text class="label" x="1005" y="278">Logik</text>
+  <text class="small" x="1005" y="303">5 V und 3,3 V</text>
+  <path class="power" d="M110 335 V385 H1005 V337"/>
+
+  <text x="35" y="435" class="small" style="text-anchor:start">J2 führt 5 V, Daten und Masse für einen adressierbaren LED-Streifen.</text>
+  <text x="35" y="462" class="small" style="text-anchor:start">VS speist die Spulen über die Treiber. Die Pulsdauer bestimmt die Firmware.</text>
+</svg>

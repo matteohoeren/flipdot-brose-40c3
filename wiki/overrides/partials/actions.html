@@ -1,0 +1,13 @@
+{#-
+  Same as Material's own partial, but the pen links to the Markdown file in
+  the repository that the page was assembled from (see wiki/mkdocs_hook.py),
+  not to the generated copy in wiki/.build.
+-#}
+{% if page.meta.source %}
+  {% if "content.action.edit" in features %}
+    <a href="{{ config.repo_url }}/blob/{{ config.extra.source_branch }}/{{ page.meta.source }}" title="{{ lang.t('action.edit') }}" class="md-content__button md-icon" rel="edit">
+      {% set icon = config.theme.icon.edit or "material/file-edit-outline" %}
+      {% include ".icons/" ~ icon ~ ".svg" %}
+    </a>
+  {% endif %}
+{% endif %}

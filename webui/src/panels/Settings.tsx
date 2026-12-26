@@ -261,7 +261,7 @@ function SettingsForm() {
           </label>
           <div class="grid2">
             <label class="field">
-              <span>Token {tokenSet && !tokenTouched ? '(set — leave untouched to keep)' : ''}</span>
+              <span>Token {tokenSet && !tokenTouched ? '(set, leave untouched to keep)' : ''}</span>
               <input
                 class="input"
                 type="password"
@@ -362,7 +362,7 @@ function WifiBox() {
     try {
       await api.saveWifi(ssid, pass);
       setPass('');
-      setMsg({ ok: `Saved "${ssid}". The device reconnects now — it may be reachable under a new address.`, err: '' });
+      setMsg({ ok: `Saved "${ssid}". The device reconnects now. It may be reachable under a new address.`, err: '' });
     } catch (e) {
       setMsg({ ok: '', err: `Save failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {

@@ -1,0 +1,124 @@
+# Builds the firmware and the wiki, and publishes both on GitHub Pages:
+# the wiki as the site, the firmware under firmware/<version>/ and
+# firmware/latest/ for the web flasher (wiki/pages/flasher.md).
+#
+# On a v<version> tag the firmware also becomes a GitHub release.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # The web UI is built on the runner, not in the ESP-IDF container,
+      # and embedded as it is (FLIPDOT_BUILD_WEBUI=OFF below).
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+
+      - name: Build the web UI
+        working-directory: webui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Build the firmware
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5
+          target: esp32
+          path: firmware
+          command: "-DFLIPDOT_BUILD_WEBUI=OFF build"
+
+      - name: Collect the files for the web flasher
+        run: python3 firmware/tools/webflash_manifest.py firmware/build firmware/webflash
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware/webflash
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('firmware/webflash/manifest.json'))['version'])")
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG does not match FD_VERSION $version in firmware/main/version.h" >&2
+            exit 1
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 &&
+            gh release upload "$TAG" firmware/webflash/* --clobber ||
+            gh release create "$TAG" firmware/webflash/* --title "$TAG" --generate-notes
+
+  build:
+    needs: firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
+
+      - name: Build the wiki
+        run: uv run --python 3.12 --with-requirements wiki/requirements.txt -- mkdocs build --strict
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: _firmware
+
+      - name: Add the firmware
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('_firmware/manifest.json'))['version'])")
+          mkdir -p site/firmware
+          cp -R _firmware "site/firmware/$version"
+          cp -R _firmware site/firmware/latest
+          ls -R site/firmware
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

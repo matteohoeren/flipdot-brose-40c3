@@ -1,0 +1,47 @@
+# Repository-wide ignores.  firmware/ and webui/ have their own files for
+# build output.
+
+# macOS
+.DS_Store
+.AppleDouble
+._*
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+.history/
+
+# Python caches (firmware/tools)
+__pycache__/
+*.pyc/
+.ruff_cache/
+.mypy_cache/
+
+# Build leftovers that are not covered by firmware/.gitignore
+firmware/sdkconfig.old
+
+# KiCad backups and autosave.  Some of these names are still tracked; they
+# stop being so with `git rm --cached <file>`.
+pcb/*-backups/
+pcb/*.kicad_prl
+pcb/*.sch-bak
+pcb/*.kicad_pcb-bak
+pcb/*-cache.lib
+pcb/*-rescue.kicad_sym
+pcb/fp-info-cache
+
+# Private order and price notes, kept outside the repository
+PCB_COST.md
+parts-pricing-comparison.md
+LCSC-shopping-list.md
+complete-LCSC-BOM.csv
+
+# Wiki (MkDocs) build output
+wiki/.build/
+site/
+
+# Firmware for the web flasher, collected locally with
+# firmware/tools/webflash_manifest.py. On GitHub Pages CI provides it.
+wiki/static/firmware/

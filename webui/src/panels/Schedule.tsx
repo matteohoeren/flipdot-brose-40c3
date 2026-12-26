@@ -56,7 +56,7 @@ function statusLine(load: Load): preact.ComponentChildren {
   if (load.state === 'error') return <span class="err">Cannot reach device: {load.error}</span>;
   if (sched?.state === 'error') {
     const auth = /auth|token|401|403/i.test(sched.error);
-    return <span class="err">{auth ? 'Authentication required — set a token in the settings (gear icon).' : `Schedule error: ${sched.error || 'unknown'}`}</span>
+    return <span class="err">{auth ? 'Authentication required. Set a token in the settings (gear icon).' : `Schedule error: ${sched.error || 'unknown'}`}</span>
   }
   if (sched?.state === 'idle' && !sched.events?.length) return <span class="muted">No schedule loaded yet. Set a URL in the settings (gear icon), then refresh.</span>;
   return <span class="ok">Fetched {sched?.fetched_at ? new Date(sched.fetched_at * 1000).toLocaleTimeString() : '—'}</span>;

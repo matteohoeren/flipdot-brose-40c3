@@ -21,7 +21,7 @@ const { WebSocketServer } = require('ws');
 const PORT = Number(process.argv[2] || 8099);
 const HTML = path.join(__dirname, '..', 'dist', 'index.html');
 const FONT = path.join(__dirname, '..', '..', 'firmware', 'main', 'gfx', 'fonts.h');
-const VERSION = '2.0.0-mock';
+const VERSION = '0.0.1-mock';
 
 // ---- settings (as persisted on the device) ----
 

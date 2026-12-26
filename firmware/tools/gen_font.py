@@ -6,7 +6,7 @@ The font strategy follows Rainer Radow's wwFlip (radow.org/flipdot):
     jump table (offset and width for every ASCII code).  A character that is
     not in the font has width 0 and is simply skipped, so any text can be
     sent to any font without harm,
-  * glyphs are stored without the blank columns between characters; the
+  * glyphs are stored without the blank columns between characters. The
     character spacing is set at run time,
   * fonts are named by their height: the 7 dot font fits everywhere and
     allows two lines on a 16 dot module, the 16 dot font fills a module,
@@ -43,7 +43,7 @@ def rasterise(path, size, ascent, top, height, chars, cell=None):
 
     Empty columns on both sides of a glyph are dropped (the spacing between
     characters is added at run time).  With `cell` every glyph is centred in
-    a cell of that width, which gives a fixed width digit set; the cell has
+    a cell of that width, which gives a fixed width digit set. The cell has
     to be at least as wide as the widest glyph of the set.
     """
     font = ImageFont.truetype(path, size)

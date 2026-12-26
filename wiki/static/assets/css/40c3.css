@@ -1,0 +1,739 @@
+/* 40C3 style guide, applied to Material for MkDocs.
+ *
+ * Colours: 40C3_sRGB_Palette.gpl   0 #75B54B green, A #DFEED5 pale, B #031202 dark
+ * Fonts:  Jersey 10 for headings, Hack for text and code (self hosted, OFL).
+ * Shapes: square boxes with a 2 px outline, no rounded corners.
+ */
+
+@font-face {
+  font-family: "Jersey 10";
+  src: url("../40c3/fonts/jersey-10-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Hack";
+  src: url("../40c3/fonts/Hack-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Hack";
+  src: url("../40c3/fonts/Hack-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Hack";
+  src: url("../40c3/fonts/Hack-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Hack";
+  src: url("../40c3/fonts/Hack-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --c3-0: #75b54b;
+  --c3-1: #13aea3;
+  --c3-2: #999fcd;
+  --c3-3: #b78fbf;
+  --c3-4: #eb5d9d;
+  --c3-5: #eb6f83;
+  --c3-6: #f28931;
+  --c3-7: #fab93e;
+  --c3-8: #7eae83;
+  --c3-9: #3b5831;
+  --c3-10: #b69d93;
+  --c3-11: #584744;
+  --c3-a: #dfeed5;
+  --c3-b: #031202;
+
+  --c3-heading: "Jersey 10", "Hack", -apple-system, BlinkMacSystemFont, sans-serif;
+  --c3-heading-tracking: 0.025em;
+
+  --md-text-font-family: "Hack", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
+  --md-code-font-family: "Hack", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Code colours: see the block after the two schemes. They are set per
+   * scheme there, because Material overrides them per scheme. */
+}
+
+/* --- Dark: B background, A text, 0 green --------------------------------- */
+
+[data-md-color-scheme="slate"] {
+  --c3-line: #75b54b;
+  --c3-line-dim: rgba(117, 181, 75, 0.45);
+  --c3-green: var(--c3-0);
+
+  --md-default-fg-color: var(--c3-a);
+  --md-default-fg-color--light: rgba(223, 238, 213, 0.8);
+  --md-default-fg-color--lighter: rgba(223, 238, 213, 0.64);
+  --md-default-fg-color--lightest: rgba(223, 238, 213, 0.16);
+  --md-default-fg-color--darkest: var(--c3-a);
+  --md-default-bg-color: var(--c3-b);
+  --md-default-bg-color--light: rgba(223, 238, 213, 0.08);
+  --md-default-bg-color--lighter: rgba(223, 238, 213, 0.04);
+  --md-default-bg-color--darkest: #000;
+
+  --md-primary-fg-color: var(--c3-0);
+  --md-primary-fg-color--light: var(--c3-0);
+  --md-primary-fg-color--dark: var(--c3-9);
+  --md-primary-bg-color: var(--c3-b);
+  --md-accent-fg-color: var(--c3-4);
+  --md-typeset-color: var(--c3-a);
+  --md-typeset-a-color: var(--c3-0);
+
+  --md-typeset-kbd-color: #000;
+  --md-typeset-kbd-accent-color: var(--c3-b);
+  --md-typeset-kbd-border-color: var(--c3-line-dim);
+  --md-typeset-mark-color: rgba(250, 185, 62, 0.35);
+  --md-typeset-table-color: var(--c3-0);
+  --md-typeset-table-highlight-color: rgba(117, 181, 75, 0.12);
+  --md-progress-value-color: var(--c3-0);
+
+  --md-footer-bg-color: #000;
+  --md-footer-fg-color: var(--c3-a);
+  --md-footer-fg-color--light: var(--c3-a);
+  --md-footer-fg-color--lighter: rgba(223, 238, 213, 0.64);
+}
+
+/* --- Light: A background, B text, 9 dark green --------------------------- */
+
+[data-md-color-scheme="default"] {
+  --c3-line: var(--c3-9);
+  --c3-line-dim: rgba(59, 88, 49, 0.4);
+  --c3-green: var(--c3-9);
+
+  --md-default-fg-color: var(--c3-b);
+  --md-default-fg-color--light: rgba(3, 18, 2, 0.8);
+  --md-default-fg-color--lighter: rgba(3, 18, 2, 0.62);
+  --md-default-fg-color--lightest: rgba(3, 18, 2, 0.14);
+  --md-default-fg-color--darkest: var(--c3-b);
+  --md-default-bg-color: var(--c3-a);
+  --md-default-bg-color--light: rgba(3, 18, 2, 0.07);
+  --md-default-bg-color--lighter: rgba(3, 18, 2, 0.04);
+  --md-default-bg-color--darkest: var(--c3-b);
+
+  --md-primary-fg-color: var(--c3-9);
+  --md-primary-fg-color--light: var(--c3-9);
+  --md-primary-fg-color--dark: #22341f;
+  --md-primary-bg-color: var(--c3-a);
+  --md-accent-fg-color: #b32a6d;
+  --md-typeset-color: var(--c3-b);
+  --md-typeset-a-color: #2f6a1a;
+
+  --md-typeset-kbd-color: var(--c3-a);
+  --md-typeset-kbd-accent-color: var(--c3-b);
+  --md-typeset-kbd-border-color: var(--c3-line-dim);
+  --md-typeset-mark-color: rgba(250, 185, 62, 0.6);
+  --md-typeset-table-color: var(--c3-9);
+  --md-typeset-table-highlight-color: rgba(59, 88, 49, 0.1);
+  --md-progress-value-color: var(--c3-9);
+
+  --md-footer-bg-color: var(--c3-9);
+  --md-footer-fg-color: var(--c3-a);
+  --md-footer-fg-color--light: var(--c3-a);
+  --md-footer-fg-color--lighter: rgba(223, 238, 213, 0.72);
+}
+
+/* --- Code (both schemes) ----------------------------------------------- */
+
+/* The theme sets these per scheme, so they must be set per scheme too. */
+[data-md-color-scheme="slate"],
+[data-md-color-scheme="default"] {
+  --md-code-bg-color: #000;
+  --md-code-fg-color: var(--c3-a);
+  --md-code-hl-color: rgba(117, 181, 75, 0.3);
+  --md-code-hl-color--light: rgba(117, 181, 75, 0.15);
+  --md-code-hl-number-color: var(--c3-4);
+  --md-code-hl-special-color: var(--c3-6);
+  --md-code-hl-function-color: var(--c3-1);
+  --md-code-hl-constant-color: var(--c3-2);
+  --md-code-hl-keyword-color: var(--c3-7);
+  --md-code-hl-string-color: var(--c3-0);
+  --md-code-hl-name-color: var(--c3-a);
+  --md-code-hl-operator-color: var(--c3-3);
+  --md-code-hl-punctuation-color: var(--c3-a);
+  --md-code-hl-comment-color: var(--c3-1);
+  --md-code-hl-generic-color: var(--c3-3);
+  --md-code-hl-variable-color: var(--c3-2);
+}
+
+/* --- Shared ------------------------------------------------------------- */
+
+::selection {
+  background-color: var(--c3-4);
+  color: var(--c3-b);
+}
+
+/* Square boxes everywhere. */
+.md-button,
+.md-typeset .admonition,
+.md-typeset details,
+.md-typeset pre > code,
+.md-typeset .tabbed-labels::before,
+.md-typeset .tabbed-set > input:checked + label,
+.md-search-result__article,
+.md-sidebar__scrollwrap,
+.md-top,
+.md-tooltip,
+.md-tooltip2__inner,
+.md-banner,
+.md-consent__inner,
+.md-dialog,
+.md-dialog__inner,
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid.cards > ul > li:hover {
+  border-radius: 0;
+}
+
+.md-header,
+.md-tabs {
+  background-color: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+}
+
+.md-header {
+  border-bottom: 1px solid var(--c3-line-dim);
+}
+
+.md-header__title,
+.md-header__topic,
+.md-tabs__link {
+  font-family: var(--c3-heading);
+  font-weight: 400;
+  letter-spacing: var(--c3-heading-tracking);
+}
+
+.md-header__button.md-logo {
+  padding: 0.5rem;
+}
+
+.md-header__title {
+  font-size: 1.5rem;
+  line-height: 1;
+  margin: 0 0.4rem;
+}
+
+.md-header__topic {
+  color: var(--c3-green);
+}
+
+.md-tabs__link {
+  font-size: 1.25rem;
+  line-height: 1.2;
+  opacity: 1;
+}
+
+.md-search__form {
+  background-color: var(--md-default-bg-color--lighter);
+  border: 1px solid var(--c3-line-dim);
+}
+
+.md-search__input::placeholder {
+  color: var(--md-default-fg-color--lighter);
+}
+
+.md-nav__title {
+  font-family: var(--c3-heading);
+  font-weight: 400;
+  font-size: 1.3rem;
+  letter-spacing: var(--c3-heading-tracking);
+  color: var(--c3-green);
+}
+
+.md-nav__link {
+  margin-top: 0.15em;
+  margin-bottom: 0.15em;
+}
+
+.md-nav__item .md-nav__link--active,
+.md-nav__link:hover {
+  color: var(--c3-green);
+}
+
+.md-nav__item .md-nav__link--active {
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--c3-green);
+  padding-left: 0.4em;
+  margin-left: -0.6em;
+}
+
+.md-nav__item--section > .md-nav__link {
+  font-family: var(--c3-heading);
+  font-weight: 400;
+  font-size: 1.25rem;
+  color: var(--c3-green);
+}
+
+.md-nav__item--section > .md-nav__link[for],
+.md-nav__item--section > .md-nav__link:hover {
+  color: var(--c3-green);
+}
+
+.md-nav__item--section > .md-nav__link .md-ellipsis {
+  letter-spacing: var(--c3-heading-tracking);
+}
+
+/* --- Text ---------------------------------------------------------------- */
+
+.md-typeset {
+  line-height: 1.65;
+  font-size: 0.76rem;
+}
+
+.md-typeset h1,
+.md-typeset h2 {
+  font-family: var(--c3-heading);
+  font-weight: 400;
+  letter-spacing: var(--c3-heading-tracking);
+  line-height: 1.1;
+  margin: 1.6em 0 0.5em;
+}
+
+.md-typeset h1 {
+  font-size: 2.75rem;
+  color: var(--c3-green);
+}
+
+.md-typeset h2 {
+  font-size: 2rem;
+}
+
+/* Subheadings: Hack Bold, underlined (style guide, page 2). */
+.md-typeset h3,
+.md-typeset h4,
+.md-typeset h5 {
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 1.6em 0 0.5em;
+}
+
+.md-typeset h3 {
+  font-size: 0.95rem;
+  text-decoration: underline;
+  text-decoration-color: var(--c3-green);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+}
+
+.md-typeset h4 {
+  font-size: 0.85rem;
+  text-decoration: underline;
+  text-decoration-color: var(--c3-line-dim);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.md-typeset h5 {
+  font-size: 0.8rem;
+}
+
+.md-typeset h1 + h2,
+.md-typeset h2 + h3,
+.md-typeset h3 + h4 {
+  margin-top: 0.8em;
+}
+
+.md-typeset a {
+  text-decoration-skip-ink: none;
+}
+
+.md-typeset a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.md-typeset hr {
+  border-bottom: 2px solid var(--c3-line-dim);
+}
+
+/* Infobox: pale outline, 0 for the left edge. */
+.md-typeset blockquote {
+  border-left: 4px solid var(--c3-2);
+  color: var(--md-default-fg-color);
+  padding: 0.6rem 1rem;
+  background-color: var(--md-default-bg-color--lighter);
+}
+
+/* Tables: green header row, dark text, faint outline. */
+.md-typeset table:not([class]) {
+  font-size: 0.72rem;
+  box-shadow: none;
+  border: 2px solid var(--c3-line);
+}
+
+.md-typeset table:not([class]) th {
+  font-weight: 700;
+  border-bottom: 2px solid var(--c3-line);
+}
+
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--c3-line-dim);
+}
+
+.md-typeset table:not([class]) tbody tr:hover td {
+  background-color: var(--md-typeset-table-highlight-color);
+}
+
+/* Code blocks: always a black terminal with pale text, whatever the palette
+ * files say about the light scheme.  The theme's light rules would otherwise
+ * give dark text on the dark background. */
+.md-typeset pre > code,
+.md-typeset .md-code__content,
+.md-typeset .highlight pre code {
+  background-color: #000;
+  color: var(--c3-a);
+  font-family: "Hack", ui-monospace, Menlo, monospace;
+  font-size: 0.74rem;
+  line-height: 1.6;
+  border: 1px solid var(--c3-line-dim);
+}
+
+.md-typeset .md-clipboard {
+  color: var(--c3-a);
+  background-color: transparent;
+}
+
+.md-typeset .md-clipboard:hover,
+.md-typeset .md-clipboard:focus {
+  color: var(--c3-0);
+  background-color: transparent;
+}
+
+.md-typeset :not(pre) > code {
+  padding: 0.1em 0.35em;
+  font-size: 0.85em;
+  color: var(--md-typeset-color);
+  font-family: "Hack", ui-monospace, Menlo, monospace;
+  background-color: var(--md-default-bg-color--lightest);
+  border: 1px solid var(--c3-line-dim);
+}
+
+.md-typeset pre {
+  background-color: #000;
+}
+
+/* Headerless tables (``| | |``): no thick bar on top. */
+.md-typeset table:not([class]) th:has(> a.headerlink:only-child) {
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  border-bottom: 1px solid var(--c3-line-dim);
+}
+
+.md-typeset table:not([class]) th:has(> a.headerlink:only-child) .headerlink {
+  display: none;
+}
+
+.md-typeset table:not([class]) tbody tr:first-child td {
+  border-top: 0;
+}
+
+.md-typeset .highlighttable,
+.md-typeset .highlight {
+  margin-bottom: 0;
+}
+
+.md-typeset .md-annotation svg {
+  color: var(--c3-7);
+}
+
+/* Admonitions: coloured by type, square, with a tinted title bar. */
+.md-typeset .admonition,
+.md-typeset details {
+  border-width: 1px;
+  border-left-width: 4px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  font-weight: 700;
+  background-color: var(--c3-admonition-tint);
+}
+
+.md-typeset .admonition.note,
+.md-typeset .admonition.abstract,
+.md-typeset .admonition.info,
+.md-typeset .admonition.todo {
+  --c3-admonition-tint: rgba(153, 159, 205, 0.16);
+  --md-note-accent-color: var(--c3-2);
+  --md-abstract-accent-color: var(--c3-2);
+  --md-info-accent-color: var(--c3-2);
+  --md-todo-accent-color: var(--c3-2);
+  --md-note-fg-color: var(--c3-2);
+  --md-abstract-fg-color: var(--c3-2);
+  --md-info-fg-color: var(--c3-2);
+  --md-todo-fg-color: var(--c3-2);
+}
+
+.md-typeset .admonition.tip,
+.md-typeset .admonition.success,
+.md-typeset .admonition.question {
+  --c3-admonition-tint: rgba(19, 174, 163, 0.16);
+  --md-tip-accent-color: var(--c3-1);
+  --md-success-accent-color: var(--c3-1);
+  --md-question-accent-color: var(--c3-1);
+  --md-tip-fg-color: var(--c3-1);
+  --md-success-fg-color: var(--c3-1);
+  --md-question-fg-color: var(--c3-1);
+}
+
+.md-typeset .admonition.warning,
+.md-typeset .admonition.caution,
+.md-typeset .admonition.attention {
+  --c3-admonition-tint: rgba(250, 185, 62, 0.16);
+  --md-warning-accent-color: var(--c3-7);
+  --md-caution-accent-color: var(--c3-7);
+  --md-attention-accent-color: var(--c3-7);
+  --md-warning-fg-color: var(--c3-7);
+  --md-caution-fg-color: var(--c3-7);
+  --md-attention-fg-color: var(--c3-7);
+}
+
+.md-typeset .admonition.danger,
+.md-typeset .admonition.bug,
+.md-typeset .admonition.failure {
+  --c3-admonition-tint: rgba(235, 93, 157, 0.16);
+  --md-danger-accent-color: var(--c3-4);
+  --md-bug-accent-color: var(--c3-4);
+  --md-failure-accent-color: var(--c3-4);
+  --md-danger-fg-color: var(--c3-4);
+  --md-bug-fg-color: var(--c3-4);
+  --md-failure-fg-color: var(--c3-4);
+}
+
+.md-typeset .admonition.example,
+.md-typeset .admonition.quote {
+  --c3-admonition-tint: rgba(117, 181, 75, 0.16);
+  --md-example-accent-color: var(--c3-0);
+  --md-quote-accent-color: var(--c3-0);
+  --md-example-fg-color: var(--c3-0);
+  --md-quote-fg-color: var(--c3-0);
+}
+
+.md-typeset details {
+  --c3-admonition-tint: var(--md-default-bg-color--light);
+}
+
+.md-content__button {
+  color: var(--c3-line);
+}
+
+.md-path__link {
+  color: var(--md-default-fg-color--light);
+}
+
+/* --- Home page ----------------------------------------------------------- */
+
+.md-typeset .c3-hero {
+  position: relative;
+  overflow: hidden;
+  margin: 0 0 2.4em;
+  padding: 2.4rem 2.2rem 2.2rem;
+  border: 2px solid var(--c3-line);
+  background:
+    linear-gradient(90deg, var(--md-default-bg-color) 42%, transparent 78%),
+    url("../40c3/icons/Icon_Blinkenheart.svg") no-repeat right 2rem center;
+  background-size: auto, min(38%, 300px);
+}
+
+.md-typeset .c3-hero .c3-hero-kicker {
+  display: inline-block;
+  margin: 0 0 1rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c3-b);
+  background-color: var(--c3-2);
+}
+
+.md-typeset .c3-hero h1 {
+  max-width: 14em;
+  margin: 0 0 0.2em;
+  font-size: clamp(3rem, 9vw, 5.5rem);
+  line-height: 0.95;
+}
+
+.md-typeset .c3-hero p {
+  max-width: 30em;
+  margin: 0 0 1.6rem;
+  font-size: 0.9rem;
+}
+
+.md-typeset .c3-hero p:last-child {
+  margin-bottom: 0;
+}
+
+.md-typeset .c3-hero .md-button {
+  margin: 0 0.6rem 0.6rem 0;
+  font-weight: 700;
+}
+
+/* Five cards: three on top, two wider ones below. The list itself is
+ * display: contents, the grid is the surrounding div. */
+.md-typeset .grid.cards.c3-cards {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.md-typeset .grid.cards.c3-cards > ul {
+  display: contents;
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(-n + 3) {
+  grid-column: span 2;
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(n + 4) {
+  grid-column: span 3;
+}
+
+@media screen and (max-width: 44.98em) {
+  .md-typeset .grid.cards.c3-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .md-typeset .grid.cards.c3-cards > ul > li {
+    grid-column: auto;
+  }
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--c3-line-dim);
+  border-top: 6px solid var(--c3-card-accent, var(--c3-0));
+  background-color: var(--md-default-bg-color--lighter);
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li:hover {
+  border-color: var(--c3-line-dim);
+  border-top-color: var(--c3-card-accent, var(--c3-0));
+  box-shadow: 0 0 0 2px var(--c3-card-accent, var(--c3-0));
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li > p:first-child {
+  margin: 0 0 0.4em;
+  font-family: var(--c3-heading);
+  font-weight: 400;
+  font-size: 1.7rem;
+  line-height: 1;
+  letter-spacing: var(--c3-heading-tracking);
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li > p:first-child a {
+  color: var(--c3-card-accent, var(--c3-0));
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li > p:first-child a:hover {
+  color: var(--c3-card-accent, var(--c3-0));
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li > p:not(:first-child) {
+  flex-grow: 1;
+  margin: 0 0 0.4em;
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(1) { --c3-card-accent: var(--c3-0); }
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(2) { --c3-card-accent: var(--c3-1); }
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(3) { --c3-card-accent: var(--c3-2); }
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(4) { --c3-card-accent: var(--c3-4); }
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(5) { --c3-card-accent: var(--c3-7); }
+.md-typeset .grid.cards.c3-cards > ul > li:nth-child(6) { --c3-card-accent: var(--c3-6); }
+
+/* On small screens the heart leaves the stage. */
+@media screen and (max-width: 44.98em) {
+  .md-typeset .c3-hero {
+    padding: 1.6rem 1.2rem 11rem;
+    background:
+      linear-gradient(180deg, var(--md-default-bg-color) 52%, transparent 100%),
+      url("../40c3/icons/Icon_Blinkenheart.svg") no-repeat right 1.2rem bottom 1.2rem / 60% auto;
+  }
+}
+
+/* --- Web Flasher --------------------------------------------------------- */
+
+/* Two square boxes, one per install button.  Our own button text goes in
+ * a slot, and slotted elements are not reached by the shadow DOM styles of
+ * ESP Web Tools, so the button is styled here. */
+.md-typeset .c3-flash {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.4em;
+}
+
+.md-typeset .c3-flash-choice {
+  padding: 0.2rem 1rem 1.2rem;
+  border: 1px solid var(--c3-line-dim);
+  border-top: 6px solid var(--c3-0);
+  background-color: var(--md-default-bg-color--lighter);
+}
+
+.md-typeset .c3-flash-choice h3 {
+  margin-top: 0.8rem;
+  text-decoration: none;
+}
+
+.md-typeset .c3-flash-choice p {
+  margin-bottom: 0.8em;
+}
+
+.md-typeset esp-web-install-button {
+  display: block;
+}
+
+.md-typeset esp-web-install-button button {
+  cursor: pointer;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.5rem 1.4rem;
+  font: 700 0.76rem var(--md-text-font-family);
+  color: var(--c3-b);
+  background-color: var(--c3-0);
+  border: 1px solid var(--c3-0);
+  border-radius: 0;
+  box-shadow: 0 0 0.2rem rgba(0, 0, 0, 0.1) inset;
+}
+
+.md-typeset esp-web-install-button button:hover,
+.md-typeset esp-web-install-button button:focus {
+  color: var(--c3-b);
+  background-color: var(--c3-a);
+}
+
+.md-typeset esp-web-install-button[active] button {
+  cursor: unset;
+  pointer-events: none;
+  opacity: 0.4;
+}
+
+.md-typeset esp-web-install-button [slot="unsupported"],
+.md-typeset esp-web-install-button [slot="not-allowed"] {
+  color: var(--c3-4);
+}
+
+/* --- Header: title vertically centred (Material's own partial) ----------- */
+
+.md-header__topic {
+  top: 0;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}

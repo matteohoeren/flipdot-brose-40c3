@@ -88,7 +88,7 @@ export function TerminalPanel() {
     >
       <div class="term" ref={listRef} onClick={() => inputRef.current?.focus()}>
         <div class="term-lines">
-          {log.length === 0 && <div class="term-line muted">— no output yet. try "status" —</div>}
+          {log.length === 0 && <div class="term-line muted">no output yet. try "status".</div>}
           {log.map((l, i) => (
             <div key={i} class={`term-line ${l.kind}`}>
               {l.kind === 'in' ? <span class="term-prompt">&gt; </span> : null}

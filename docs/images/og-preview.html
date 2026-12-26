@@ -1,0 +1,212 @@
+<!doctype html>
+<!-- Source for the GitHub social preview (docs/images/og-preview.png).
+     Render with:  ./docs/images/og-preview.sh
+     Style: 40C3 style guide, see wiki/static/assets/css/40c3.css -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Jersey 10"; src: url("../../wiki/static/assets/40c3/fonts/jersey-10-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Hack"; src: url("../../wiki/static/assets/40c3/fonts/Hack-Regular.woff2") format("woff2"); }
+  @font-face { font-family: "Hack"; font-weight: 700; src: url("../../wiki/static/assets/40c3/fonts/Hack-Bold.woff2") format("woff2"); }
+
+  :root {
+    --c3-0: #75b54b;
+    --c3-1: #13aea3;
+    --c3-4: #eb5d9d;
+    --c3-a: #dfeed5;
+    --c3-b: #031202;
+  }
+
+  html, body { margin: 0; background: var(--c3-b); }
+  body { width: 1280px; height: 640px; overflow: hidden; }
+
+  .card {
+    position: relative;
+    box-sizing: border-box;
+    width: 1280px;
+    height: 640px;
+    background: var(--c3-b);
+    color: var(--c3-a);
+    font-family: "Hack", monospace;
+  }
+
+  /* Faint grid of unflipped dots across the whole background. */
+  .bg-dots { position: absolute; inset: 0; }
+
+  .inner {
+    position: absolute;
+    inset: 80px 64px;
+    display: flex;
+    align-items: center;
+    gap: 56px;
+  }
+
+  .text { flex: 1; }
+
+  .brand { display: flex; align-items: center; gap: 16px; height: 44px; }
+  .brand img { height: 44px; }
+  .brand span {
+    font-family: "Jersey 10", "Hack", sans-serif;
+    font-size: 40px;
+    line-height: 1;
+    letter-spacing: 0.025em;
+    color: var(--c3-0);
+  }
+
+  h1 {
+    margin: 28px 0 0;
+    font-family: "Jersey 10", "Hack", sans-serif;
+    font-weight: 400;
+    font-size: 132px;
+    line-height: 0.86;
+    letter-spacing: 0.025em;
+    color: var(--c3-a);
+  }
+  h1 em { font-style: normal; color: var(--c3-0); }
+
+  .tagline {
+    margin: 30px 0 0;
+    font-size: 24px;
+    line-height: 1.5;
+    color: rgba(223, 238, 213, 0.8);
+  }
+  .tagline b { color: var(--c3-a); font-weight: 700; }
+
+  .tags { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+  .tags span {
+    box-sizing: border-box;
+    padding: 7px 14px;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--c3-0);
+    border: 2px solid var(--c3-0);
+  }
+  .tags span.pink { color: var(--c3-4); border-color: var(--c3-4); }
+  .tags span.teal { color: var(--c3-1); border-color: var(--c3-1); }
+
+  .panel {
+    position: relative;
+    box-sizing: border-box;
+    padding: 16px;
+    background: #020b02;
+    border: 2px solid var(--c3-0);
+  }
+  .panel canvas { display: block; }
+</style>
+</head>
+<body>
+<div class="card">
+  <canvas class="bg-dots" id="bg" width="1280" height="640"></canvas>
+  <div class="inner">
+    <div class="text">
+      <div class="brand">
+        <img src="../../wiki/static/assets/40c3/logos/40C3_Logo_0.svg" alt="">
+        <span>40C3 edition</span>
+      </div>
+      <h1>flipdot<br><em>brose</em></h1>
+      <p class="tagline">Open <b>ESP32</b> controller, firmware and wiki for Brose flip-dot modules.</p>
+      <div class="tags">
+        <span>28 × 16 dots</span>
+        <span class="teal">RS-485</span>
+        <span class="pink">KiCad</span>
+        <span>C++</span>
+      </div>
+    </div>
+    <div class="modules">
+    <div class="panel"><canvas id="panel0"></canvas></div>
+    <div class="panel" style="margin-top: 12px"><canvas id="panel1"></canvas></div>
+  </div>
+  </div>
+</div>
+
+<script>
+  const C = { green: "#75b54b", pale: "#dfeed5" };
+  const DPR = window.devicePixelRatio || 1;
+
+  function fit(canvas, w, h) {
+    canvas.width = w * DPR;
+    canvas.height = h * DPR;
+    canvas.style.width = w + "px";
+    canvas.style.height = h + "px";
+    const ctx = canvas.getContext("2d");
+    ctx.scale(DPR, DPR);
+    return ctx;
+  }
+
+  // --- Background: a sparse field of unflipped dots -----------------------
+  (function background() {
+    const ctx = fit(document.getElementById("bg"), 1280, 640);
+    const pitch = 40, r = 9;
+    for (let y = 20; y < 640; y += pitch)
+      for (let x = 20; x < 1280; x += pitch) {
+        ctx.fillStyle = "#071406";
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      }
+  })();
+
+  // --- Flip-dot modules: two stacked 28 × 16 modules showing the 40C3 logo -
+  function drawPanel(img) {
+    const COLS = 28, ROWS_PER_MODULE = 16, MODULES = 2;
+    const ROWS = ROWS_PER_MODULE * MODULES;
+    const pitch = 13;
+    const r = pitch * 0.42;
+    const W = COLS * pitch, H = ROWS_PER_MODULE * pitch;
+
+    // Rasterise the logo into a COLS × ROWS grid.
+    const off = document.createElement("canvas");
+    const S = 40; // supersampling per cell
+    off.width = COLS * S; off.height = ROWS * S;
+    const o = off.getContext("2d");
+    const logoAspect = 67.7 / 88.4; // viewBox of 40C3_Logo_0.svg, portrait
+    const h = ROWS * S, w = h * logoAspect;
+    o.drawImage(img, (off.width - w) / 2, 0, w, h);
+    // The SVG carries no intrinsic size, so draw it from its viewBox.
+    const data = o.getImageData(0, 0, off.width, off.height).data;
+    const on = [];
+    for (let row = 0; row < ROWS; row++) {
+      on[row] = [];
+      for (let col = 0; col < COLS; col++) {
+        let hits = 0, n = 0;
+        for (let y = 0; y < S; y += 2)
+          for (let x = 0; x < S; x += 2) {
+            n++;
+            const px = col * S + x, py = row * S + y;
+            if (data[(py * off.width + px) * 4 + 3] > 96) hits++;
+          }
+        on[row][col] = hits / n > 0.42;
+      }
+    }
+
+    for (let m = 0; m < MODULES; m++) {
+      const ctx = fit(document.getElementById("panel" + m), W, H);
+      for (let row = 0; row < ROWS_PER_MODULE; row++) {
+        for (let col = 0; col < COLS; col++) {
+          const cx = col * pitch + pitch / 2, cy = row * pitch + pitch / 2;
+          // unflipped dot: dark disc with a faint rim
+          ctx.fillStyle = "#0a1709";
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+          if (on[row + m * ROWS_PER_MODULE][col]) {
+            const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r);
+            g.addColorStop(0, "#9ad873");
+            g.addColorStop(0.7, C.green);
+            g.addColorStop(1, "#5b933a");
+            ctx.fillStyle = g;
+            ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+          } else {
+          ctx.strokeStyle = "rgba(117, 181, 75, 0.16)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(cx, cy, r - 0.5, 0, 7); ctx.stroke();
+        }
+      }
+      }
+    }
+  }
+
+  const logo = new Image();
+  logo.onload = () => { drawPanel(logo); document.title = "ready"; };
+  logo.src = "../../wiki/static/assets/40c3/logos/40C3_Logo_0.svg";
+</script>
+</body>
+</html>
