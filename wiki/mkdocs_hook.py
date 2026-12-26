@@ -114,8 +114,9 @@ def _rewrite(
             new = f"assets/images/{page[:-3]}_{absolute.name}"
             _sync(absolute, BUILD / new)
         else:
-            if not absolute.exists():
-                return match[0]
+            # Not looked up on disk: the file may be left out of the
+            # checkout (CI has no build folders). The link goes to GitHub
+            # either way, so a local build and CI render the same page.
             kind = "tree" if absolute.is_dir() else "blob"
             new = f"{repo_url}/{kind}/{BRANCH}/{absolute.relative_to(ROOT)}"
         return f"]({new}{tail})"
