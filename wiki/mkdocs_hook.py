@@ -88,7 +88,12 @@ def _fences(line: str, state: dict) -> bool:
 
 
 def _rewrite(
-    text: str, page: str, page_of: dict[Path, str], page_dir: Path, repo_url: str
+    text: str,
+    page: str,
+    page_of: dict[Path, str],
+    targets: set[str],
+    page_dir: Path,
+    repo_url: str,
 ) -> str:
     """Rewrite the relative links of one document."""
 
@@ -109,6 +114,11 @@ def _rewrite(
         )
         if absolute in page_of:
             new = posixpath.relpath(page_of[absolute], posixpath.dirname(page))
+        elif (BUILD / path).exists() or path in targets:
+            # a generated page or a static file, written next to the pages
+            # (wiki/pages) or already in the build. The target list covers
+            # pages that are written after this one, like index.md first.
+            return match[0]
         elif absolute.suffix.lower() in IMAGE_SUFFIXES and absolute.is_file():
             # Images are the only files besides the pages that go to the site.
             new = f"assets/images/{page[:-3]}_{absolute.name}"
@@ -118,7 +128,7 @@ def _rewrite(
             # checkout (CI has no build folders). The link goes to GitHub
             # either way, so a local build and CI render the same page.
             kind = "tree" if absolute.is_dir() else "blob"
-            new = f"{repo_url}/{kind}/{BRANCH}/{absolute.relative_to(ROOT)}"
+            new = f"{repo_url}/{kind}/{BRANCH}/{posixpath.normpath(path)}"
         return f"]({new}{tail})"
 
     state: dict = {}
@@ -159,6 +169,7 @@ def on_config(config):
     page_of = {
         _source_path(file_name).resolve(): target for file_name, target, _ in PAGES
     }
+    page_targets = {target for _file, target, _title in PAGES}
     watched = set()
 
     for file_name, target, title in PAGES:
@@ -166,7 +177,7 @@ def on_config(config):
         original = source.read_text(encoding="utf-8")
         home = _FRONT_MATTER.match(original)
         body = _H1.sub("", original[home.end() :] if home else original)
-        body = _rewrite(body, target, page_of, source.parent, repo_url)
+        body = _rewrite(body, target, page_of, page_targets, source.parent, repo_url)
 
         front_matter = [
             f"{key}: {json.dumps(value)}"
