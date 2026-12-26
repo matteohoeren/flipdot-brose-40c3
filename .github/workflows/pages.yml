@@ -53,7 +53,8 @@ jobs:
           esp_idf_version: v5.5
           target: esp32
           path: firmware
-          command: "-DFLIPDOT_BUILD_WEBUI=OFF build"
+          # the action runs this string as it is
+          command: "idf.py -DFLIPDOT_BUILD_WEBUI=OFF build"
 
       - name: Collect the files for the web flasher
         run: python3 firmware/tools/webflash_manifest.py firmware/build firmware/webflash
